@@ -1,0 +1,42 @@
+# The Sleuth Kit RAID-recovery extension
+
+Review snapshot of the TSK extension from the paper. It adds a RAID layer to The Sleuth Kit that reads degraded arrays and pools (missing members, unreadable sectors given as ddrescue mapfiles, or both) and returns a file's recoverable bytes plus a list of gaps in file offsets (offset, length, reason) and parity-rebuilt ranges. The original TSK README is `README.upstream.md`.
+
+## Test it (about 10 minutes, Linux)
+
+Tested on Ubuntu 24.04, x86-64, g++ 13.
+
+```
+sudo apt install build-essential autoconf automake libtool pkg-config libssl-dev libsqlite3-dev zlib1g-dev
+./bootstrap && ./configure --disable-java
+make -j4 test/raid/raid_tests
+RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
+```
+
+Expected: `All tests passed (51429 assertions in 222 test cases)`. A few cases print a warning and skip because they need external data:
+
+- **Dissect fixtures** (from the companion Dissect snapshot): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52517 assertions in 222 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation repository>`. With everything set: 52631 assertions in 222 test cases.
+
+## Try the reader
+
+```
+make tools/raidtools/tsk_raidread
+tools/raidtools/tsk_raidread --format md --images d0.raw d1.raw d2.raw --mapfiles d0.map d1.map d2.map \
+  --target-path /some/file --out-data file.bin --out-meta file.json
+```
+
+`file.json` lists the gaps and rebuilt ranges. Formats: `md`, `ddf`, `lvm`, `imsm`, `shr`, `btrfs`, `zfs`, `draid`, `snapraid`, `auto`. The header of `tools/raidtools/tsk_raidread.cpp` documents all options.
+
+## What is in here
+
+- Paper pin: `ff5f94d76`. Diff against upstream sleuthkit (`develop` at 424ee3ce5, the 4.13.0 release merge): `CHANGES/sleuthkit.patch`.
+- `tsk/raid/`: the RAID layer (mapfile reader, partial reads with gap lists, backends for md, DDF, LVM2, IMSM, SHR, Btrfs, ZFS RAID-Z, dRAID, mirrors, SnapRAID).
+- `tools/raidtools/tsk_raidread.cpp`: the command-line reader.
+- `tsk/fs/ext2fs.cpp`: fallback to verified backup superblocks and group descriptors.
+- `tsk/fs/btrfs/`, `tsk/fs/zfs/`, `tsk/pool/` (Btrfs/ZFS parts): a port of the published pool code of Hilgert et al. (prior work), with its authors' headers kept.
+- `test/raid/`: unit tests.
+
+## Note
+
+This is the pinned release, prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. No code path was changed. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
