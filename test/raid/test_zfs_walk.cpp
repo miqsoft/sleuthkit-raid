@@ -927,3 +927,30 @@ TEST_CASE("zfs_walk (label fallback): dRAID geometry from the labelled members w
         for (const auto &p : img)
             std::remove(p.c_str());
 }
+
+TEST_CASE("zfs_walk --eof-known: corpus 8-wide RAID-Z2, 3 members gone, tail blocks whose missing columns are padding "
+          "(RAID_CORPUS; skipped when unset)",
+          "[zfs_walk][eof_known]") {
+    const char *c = std::getenv("RAID_CORPUS");
+    if (!c || !*c) {
+        WARN("RAID_CORPUS unset: corpus test skipped");
+        return;
+    }
+    std::vector<std::string> imgs;
+    for (int i = 0; i < 8; i++)
+        imgs.push_back(std::string(c) + "/c4_zfs_raidz2_8disk/clean_realistic/disk" + std::to_string(i) + ".raw");
+    const std::vector<int> held{0, 1, 2, 3, 5};
+    Run plain = walk(imgs, held, {{"column_partial", "1"}});
+    Run eof = walk(imgs, held, {{"column_partial", "1"}, {"eof_known", "1"}});
+    /* the Dissect extension's walk on the same members, without and with its known zeros past EOF */
+    CHECK(sha_hex(plain.fr.pr.data.data(), plain.fr.pr.data.size()) ==
+          "e3aac3cb03ca89419aba201d511ddcebb5f466bcfa23c3794e41c330a8ea32dc");
+    CHECK(sha_hex(eof.fr.pr.data.data(), eof.fr.pr.data.size()) ==
+          "902615b29c48ba09c3d7dd9f48fedee0b3c85e6a2bb0d154876c67e896d02154");
+    REQUIRE(eof.fr.stats.has("route_totals"));
+    const Json &rt = eof.fr.stats.at("route_totals");
+    REQUIRE(rt.has("eof_known_zero"));
+    CHECK(rt.at("eof_known_zero").as_int() > 0);
+    CHECK_FALSE(plain.fr.stats.at("route_totals").has("eof_known_zero"));
+    CHECK(eof.fr.stats.at("eof_known").as_bool());
+}
