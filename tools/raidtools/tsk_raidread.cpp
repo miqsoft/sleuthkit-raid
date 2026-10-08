@@ -163,7 +163,7 @@ Args parse_args(int argc, char **argv) {
             }
         } else if (o == "--e2-raidz") { /* the harness file reader's dRAID option, passed through */
             a.req.opts["e2_raidz"] = one(o);
-        } else if (o == "--eof-known") { /* known zero sectors past EOF (zfs / draid file mode) */
+        } else if (o == "--eof-known") { /* known zero sectors past EOF (zfs / draid file mode and the zfs walk) */
             a.req.opts["eof_known"] = "1";
         } else if (o == "--volume") {
             a.req.volume_mode = true;

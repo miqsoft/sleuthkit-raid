@@ -2027,6 +2027,88 @@ std::string route_e3b(const std::string &via) {
 
 void inc(Json &j, const std::string &k, int64_t by = 1) { j[k] = Json(j.has(k) ? j.at(k).as_int() + by : by); }
 
+/* Known zeros past EOF in the walk (--eof-known): an L0 block the survivor read refused, rebuilt with
+ * the 512-byte data pieces lying wholly at or past the file's EOF taken as zeros. A file's last record
+ * is written whole and its tail zero-padded, and the padding is covered by the block checksum. Applied
+ * only to an uncompressed block (psize == lsize, compression off) whose file size comes from the file's
+ * own dnode bonus (never from outside the images); the rebuild is served only with no gap left and the
+ * block pointer's fletcher4 matching (raidz::read_row_tolerant_known, the file mode's rule). Same rule
+ * as the Dissect extension's walk. */
+struct EofPadResult {
+    bool served = false;
+    Bytes data;       /* the block's psize bytes when served */
+    std::string note; /* why not served; empty when the block is not a file's tail block */
+};
+
+class Fl4Verifier : public raidz::Verifier {
+  public:
+    Fl4Verifier(const raidz::CksumWords &ck, uint64_t psize) : m_ck(ck), m_psize(psize) {}
+    std::optional<bool> verify(const uint8_t *data, size_t len) override {
+        if (len < m_psize || m_psize % 4)
+            return false;
+        return raidz::fletcher4(data, size_t(m_psize)) == m_ck;
+    }
+
+  private:
+    raidz::CksumWords m_ck;
+    uint64_t m_psize;
+};
+
+EofPadResult eof_padding_read(Reader &reader, const BP &bp, uint64_t blkid, uint64_t bs,
+                              const std::optional<uint64_t> &size) {
+    EofPadResult out;
+    const std::string ns = std::string(raidz::EOF_KNOWN_ZERO_NOT_SERVED) + ": ";
+    if (!size) {
+        out.note = ns + "file size unparsed from the dnode bonus";
+        return out;
+    }
+    if (bp.embedded || bp.is_hole() || bp.dvas.empty())
+        return out;
+    const uint64_t off = blkid * bs;
+    if (*size < off || *size - off >= bp.psize)
+        return out;
+    if (bp.psize != bp.lsize || bp.compress != ZIO_COMPRESS_OFF) {
+        out.note = ns + "compressed block (the bytes past the payload are not padding)";
+        return out;
+    }
+    if (bp.checksum != ZIO_CHECKSUM_FLETCHER_4 || !bp.has_cksum) {
+        out.note = ns + "no fletcher4 in the block pointer to verify the rebuild";
+        return out;
+    }
+    Fl4Verifier v(bp.cksum, bp.psize);
+    const raidz::Children ch = reader.children();
+    std::vector<std::string> why;
+    for (size_t k = 0; k < bp.dvas.size(); k++) {
+        const std::string dv = "dva" + std::to_string(k);
+        const RaidzMap rm = columns(bp, bp.dvas[k], reader.ashift, reader.dcols, reader.nparity);
+        const raidz::KnownSectors known = raidz::eof_known_sectors(rm, off, bp.psize, *size);
+        if (known.empty()) {
+            why.push_back(dv + ": no data piece wholly past EOF");
+            continue;
+        }
+        try {
+            raidz::KnownOutcome oc;
+            raidz::RowResult r = raidz::read_row_tolerant_known(rm, ch, uint64_t(1) << reader.ashift, &v, nullptr,
+                                                                raidz::SUBSECTOR_PROBE, known, &v, &oc);
+            if (r.failures.empty() && v.verify(r.data.data(), r.data.size()).value_or(false)) {
+                out.served = true;
+                out.data.assign(r.data.begin(), r.data.begin() + long(bp.psize));
+                out.note = "eof_known_zero(" + dv + ",known_pieces=" + std::to_string(known.size()) + ")";
+                return out;
+            }
+            why.push_back(dv + ": " + std::to_string(r.failures.size()) +
+                          " gap ranges remain or the checksum rejects the rebuild");
+        } catch (const RAIDZError &e) {
+            why.push_back(head(dv + ": RAIDZError: " + e.what(), 200));
+        }
+    }
+    std::string j;
+    for (const auto &w : why)
+        j += (j.empty() ? "" : "; ") + w;
+    out.note = ns + head(j, 300);
+    return out;
+}
+
 /* highest-txg uberblock over every ring of every placed member ("rb"); first seen on a tie */
 std::map<uint64_t, Bytes> uberblocks(const ZfsRoles &z, const std::vector<std::shared_ptr<MemberSource>> &raws) {
     std::map<uint64_t, Bytes> by_txg;
@@ -2086,7 +2168,7 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
     static const std::set<std::string> KEYS{"walk",         "column_partial", "ditto_union", "orphans",   "block_map",
                                             "indirect_prefix", "e3b_counters", "block_reader", "e2_raidz", "walk_out",
                                             "dump_blkptrs", "probe",          "probe_out", "configuration",
-                                            "elimination_check"};
+                                            "elimination_check", "eof_known"};
     for (const auto &kv : req.opts)
         if (!KEYS.count(kv.first))
             throw Refusal("arguments", "unknown --opt key for the zfs walk: " + kv.first);
@@ -2110,6 +2192,8 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
         throw Refusal("arguments", "the zfs walk takes no --zfs-blocks / --target-path / --read-window / --volume");
     const bool column_partial = flag("column_partial", false), ditto_union = flag("ditto_union", true),
                orphans = flag("orphans", true), block_map = flag("block_map", false);
+    /* --eof-known (opts["eof_known"]): known zeros past EOF in the walk; without it the walk reads as before */
+    const bool eof_known = req.opts.count("eof_known") > 0;
     const std::string prefix_opt = opt("indirect_prefix", "");
     if (!prefix_opt.empty() && prefix_opt != "lz4")
         throw Refusal("arguments", "--opt indirect_prefix= must be lz4, not " + prefix_opt);
@@ -2370,6 +2454,11 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                                         : "CachingReader (the evaluation harness's ZFS survivor reader): per-copy read, no union";
         m["read_row_ditto_present"] = true;
     }
+    /* known zeros past EOF: RAID-Z survivor reads only (not the mirror, dRAID or raidz_e2 readers, not the
+     * elimination check's pass 1) */
+    const bool survpad = eof_known && !mirror && !e2 && !draid_rd && pass != 1;
+    if (eof_known)
+        m["eof_known"] = survpad;
     PrefixCtx px;
     px.on = !prefix_opt.empty();
     PrefixCtx *pxp = px.on ? &px : nullptr;
@@ -2541,6 +2630,17 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                         bps.push_back(e);
                     }
                     ReadResult r = reader->read(*bp);
+                    if (!r.ok && survpad) {
+                        EofPadResult ep = eof_padding_read(*reader, *bp, blkid, bs, sz.first);
+                        if (ep.served) {
+                            inc(routes, "eof_known_zero");
+                            const size_t n = size_t(std::min<uint64_t>(ep.data.size(), bs));
+                            std::copy(ep.data.begin(), ep.data.begin() + long(n), buf.begin() + long(blkid * bs));
+                            return;
+                        }
+                        if (!ep.note.empty())
+                            r.reason += " [" + ep.note + "]";
+                    }
                     if (!r.ok) {
                         fails.emplace_back(blkid * bs, bs, "data: " + head(r.reason, 160));
                         inc(routes, "unrecovered");
@@ -2678,6 +2778,13 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
         rec["blob_offset"] = pos;
         Json failed = Json::array(), routes = Json::object(), bmap = Json::array(), cpart = Json::array();
         bool have_cp = false;
+        Json eof_ns = Json::array();
+        std::optional<uint64_t> fsize;
+        if (survpad) {
+            auto fs = file_size_from_bonus(fdn);
+            fsize = fs.first;
+            rec["size_source"] = fs.second;
+        }
         blob.resize(size_t(pos + nb * bs), 0);
         iter_l0_blkptrs(
             fdn, *reader,
@@ -2719,6 +2826,21 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                     bmap.push_back(e);
                 }
                 ReadResult res = reader->read(*bp);
+                if (!res.ok && survpad) {
+                    EofPadResult ep = eof_padding_read(*reader, *bp, blkid, bs, fsize);
+                    if (ep.served) {
+                        inc(routes, "eof_known_zero");
+                        const size_t n = size_t(std::min<uint64_t>(ep.data.size(), bs));
+                        std::copy(ep.data.begin(), ep.data.begin() + long(n), blob.begin() + long(pos + blkid * bs));
+                        return;
+                    }
+                    if (!ep.note.empty()) {
+                        Json e = Json::array();
+                        e.push_back(blkid);
+                        e.push_back(ep.note);
+                        eof_ns.push_back(e);
+                    }
+                }
                 if (!res.ok) {
                     fail("data: " + head(res.reason, 240));
                     inc(routes, "unrecovered");
@@ -2765,6 +2887,8 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
             pxp);
         rec["failed"] = failed;
         rec["routes"] = routes;
+        if (eof_ns.size())
+            rec["eof_known_zero_not_served"] = eof_ns;
         if (block_map)
             rec["block_map"] = bmap;
         if (have_cp)

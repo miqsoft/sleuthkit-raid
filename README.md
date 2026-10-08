@@ -13,10 +13,10 @@ make -j4 test/raid/raid_tests
 RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
 ```
 
-Expected: `All tests passed (51429 assertions in 222 test cases)`. A few cases print a warning and skip because they need external data:
+Expected: `All tests passed (51429 assertions in 223 test cases)`. A few cases print a warning and skip because they need external data:
 
-- **Dissect fixtures** (from the companion Dissect snapshot): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52517 assertions in 222 test cases.
-- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation repository>`. With everything set: 52631 assertions in 222 test cases.
+- **Dissect fixtures** (from the companion Dissect snapshot): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52517 assertions in 223 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation repository>`. With everything set: 52638 assertions in 223 test cases.
 
 ## Try the reader
 
@@ -30,7 +30,7 @@ tools/raidtools/tsk_raidread --format md --images d0.raw d1.raw d2.raw --mapfile
 
 ## What is in here
 
-- Paper pin: `ff5f94d76`. Diff against upstream sleuthkit (`develop` at 424ee3ce5, the 4.13.0 release merge): `CHANGES/sleuthkit.patch`.
+- Paper pin: `ff5f94d76`, plus one change in this repository's second commit: `--eof-known` also applies in the ZFS walk (`--opt walk=all_files`), where an L0 block that the survivor read cannot rebuild is rebuilt with the zero padding past the file's end (file size from the file's own dnode) and served only if the block checksum verifies. Without `--eof-known` the walk reads exactly as at the pin. Diff against upstream sleuthkit (`develop` at 424ee3ce5, the 4.13.0 release merge): `CHANGES/sleuthkit.patch`.
 - `tsk/raid/`: the RAID layer (mapfile reader, partial reads with gap lists, backends for md, DDF, LVM2, IMSM, SHR, Btrfs, ZFS RAID-Z, dRAID, mirrors, SnapRAID).
 - `tools/raidtools/tsk_raidread.cpp`: the command-line reader.
 - `tsk/fs/ext2fs.cpp`: fallback to verified backup superblocks and group descriptors.
