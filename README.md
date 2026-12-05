@@ -1,6 +1,6 @@
 # The Sleuth Kit RAID-recovery extension
 
-Review snapshot of the TSK extension from the paper. It adds a RAID layer to The Sleuth Kit that reads degraded arrays and pools (missing members, unreadable sectors given as ddrescue mapfiles, or both) and returns a file's recoverable bytes plus a list of gaps in file offsets (offset, length, reason) and parity-rebuilt ranges. The original TSK README is `README.upstream.md`.
+Release of the TSK extension from the paper *Recover What You Can, Report What You Can't: Forensic Data Recovery from Damaged Software RAID Arrays* (DFRWS EU 2027). The Dissect extension from the same paper is at https://github.com/miqsoft/dissect-raid. It adds a RAID layer to The Sleuth Kit that reads degraded arrays and pools (missing members, unreadable sectors given as ddrescue mapfiles, or both) and returns a file's recoverable bytes plus a list of gaps in file offsets (offset, length, reason) and parity-rebuilt ranges. The original TSK README is `README.upstream.md`.
 
 ## Test it (about 10 minutes, Linux)
 
@@ -15,8 +15,8 @@ RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
 
 Expected: `All tests passed (51429 assertions in 223 test cases)`. A few cases print a warning and skip because they need external data:
 
-- **Dissect fixtures** (from the companion Dissect snapshot): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52517 assertions in 223 test cases.
-- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation repository>`. With everything set: 52638 assertions in 223 test cases.
+- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52517 assertions in 223 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation scripts>` (published with the dataset on Zenodo: https://zenodo.org/records/23224458). With everything set: 52638 assertions in 223 test cases.
 
 ## Try the reader
 
@@ -39,4 +39,4 @@ tools/raidtools/tsk_raidread --format md --images d0.raw d1.raw d2.raw --mapfile
 
 ## Note
 
-This is the pinned release, prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. No code path was changed. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
+This is the pinned release that produced the paper's results. It was prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. No code path was changed. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
