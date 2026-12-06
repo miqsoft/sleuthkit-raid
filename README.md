@@ -13,10 +13,10 @@ make -j4 test/raid/raid_tests
 RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
 ```
 
-Expected: `All tests passed (51429 assertions in 223 test cases)`. A few cases print a warning and skip because they need external data:
+Expected: `All tests passed (51431 assertions in 223 test cases)`. A few cases print a warning and skip because they need external data:
 
-- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52517 assertions in 223 test cases.
-- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation scripts>` (published with the dataset on Zenodo: https://zenodo.org/records/23224458). With everything set: 52638 assertions in 223 test cases.
+- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 52519 assertions in 223 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` and `RAID_EVAL_REPO=<evaluation scripts>` (published with the dataset on Zenodo: https://zenodo.org/records/23224458). With everything set: 52640 assertions in 223 test cases.
 
 ## Try the reader
 
@@ -36,6 +36,19 @@ tools/raidtools/tsk_raidread --format md --images d0.raw d1.raw d2.raw --mapfile
 - `tsk/fs/ext2fs.cpp`: fallback to verified backup superblocks and group descriptors.
 - `tsk/fs/btrfs/`, `tsk/fs/zfs/`, `tsk/pool/` (Btrfs/ZFS parts): a port of the published pool code of Hilgert et al. (prior work), with its authors' headers kept.
 - `test/raid/`: unit tests.
+
+## Upstream
+
+We are submitting these changes to The Sleuth Kit one at a time. The RAID layer adds a new layer and a new read interface (data plus a gap list), so it starts as a discussion with the maintainers before any code. This table links each issue or pull request once it is open.
+
+| Change | Where | Route | Status |
+|---|---|---|---|
+| ext4 fallback to verified backup superblocks and group descriptors | `tsk/fs/ext2fs.cpp` | feature | planned |
+| RAID layer: mapfile reader, partial reads with gap lists in file offsets | `tsk/raid/` | discussion first: new layer and interface | planned |
+| md, DDF, LVM2, IMSM and SHR backends, `tsk_raidread` | `tsk/raid/`, `tools/raidtools/` | features, after the layer | planned |
+| SnapRAID backend | `tsk/raid/` | feature, after the layer | planned |
+| Btrfs, ZFS RAID-Z, dRAID and mirror backends | `tsk/raid/` | after the pool code below is upstream | planned |
+| Port of the pool code of Hilgert et al. | `tsk/pool/`, `tsk/fs/btrfs/`, `tsk/fs/zfs/` | not ours, so we do not submit it | not submitted |
 
 ## Note
 
