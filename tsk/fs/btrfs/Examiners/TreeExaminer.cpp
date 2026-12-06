@@ -190,7 +190,7 @@ namespace btrForensics {
             const BtrfsNode *newNode;
 
             const auto &vecPtr = internal->keyPointers;
-            for(int i=0; i<vecPtr.size();++i) {
+            for(size_t i=0; i<vecPtr.size();++i) {
                 auto ptr = vecPtr[i];
                 if(ptr->key.objId > targetId)
                     return false;

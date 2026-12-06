@@ -10,6 +10,7 @@
 
 #include "backend.hpp"
 #include "gf256.hpp"
+#include "raidz.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -18,7 +19,6 @@
 #include <set>
 #include <sstream>
 #include <tuple>
-#include <openssl/sha.h>
 #if __has_include(<zlib.h>)
 #include <zlib.h>
 #define BTRFS_HAVE_ZLIB 1
@@ -2106,8 +2106,7 @@ class BtrfsVolume : public Source {
 
 namespace {
 std::string sha256_hex(const uint8_t *d, size_t n) {
-    unsigned char md[SHA256_DIGEST_LENGTH];
-    SHA256(d, n, md);
+    const auto md = raidz::sha256(d, n);
     static const char *hx = "0123456789abcdef";
     std::string s;
     for (unsigned char c : md) {

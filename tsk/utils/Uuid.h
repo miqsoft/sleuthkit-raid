@@ -38,7 +38,6 @@ private:
     uint16_t data_3;
     uint8_t data_4[8];
     Variant uuidVar;
-    Version uuidVer;
     
 private:
     int getVersion() const;

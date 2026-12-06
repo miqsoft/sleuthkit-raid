@@ -26,7 +26,6 @@
 class ZAP{
 
 private:
-    bool isDirectory;
     TSK_ENDIAN_ENUM endian;
 
     void parseFatLeaf(uint8_t* data);

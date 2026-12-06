@@ -19,8 +19,7 @@
 using namespace std;
 
 Uberblock::Uberblock(TSK_ENDIAN_ENUM endian, uint8_t *data, ZFSPool* pool)
-        : ub_magic(0), ub_version(0), ub_txg(0), ub_timestamp(0), ub_offset(0), ub_rootbp(nullptr), pool(pool),
-          endian(endian) {
+        : ub_magic(0), ub_version(0), ub_txg(0), ub_timestamp(0), ub_offset(0), ub_rootbp(nullptr), pool(pool) {
     this->ub_magic = tsk_getu64(endian, data + 0);
     if (ub_magic != UB_MAGIC_BIG){
         throw(0);

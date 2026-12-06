@@ -105,7 +105,6 @@ namespace btrForensics{
            vector<BTRFSPhyAddr>& physAddr)
     {
         bool found = false;
-        const BtrfsItem* target(nullptr);
         const ChunkItem* chunk(nullptr);
         for(auto item : leaf->itemList) {
             //The item must be a chunk item.
@@ -119,7 +118,6 @@ namespace btrForensics{
             chunk = static_cast<const ChunkItem*>(item);
             if(item->itemHead->key.offset <= targetLogAddr &&
                (targetLogAddr < item->itemHead->key.offset + chunk->data.getChunkSize())) {
-                target = item;
                 found = true;
                 //cout << "TARGET FOUND: " << targetLogAddr << " in " << item->itemHead->key.offset << " - "
                 //     << item->itemHead->key.offset + chunk->data.getChunkSize() << "!" << endl;
@@ -159,9 +157,8 @@ namespace btrForensics{
             const BtrfsKey* key, const ChunkData* chunkData)
     {
         vector<BTRFSPhyAddr> addresses;
-        uint64_t physicalAddr;
         uint64_t chunkLogical = key->offset; //Key offset stores logical address.
-        uint64_t chunkPhysical = chunkData->getOffset(); //Data offset stores physical address.
+        (void) chunkData->getOffset(); //Data offset stores physical address; the call throws if the chunk has no stripe.
         uint16_t numStripes = chunkData->getNumStripe();
         uint64_t stripeLength = chunkData->getStripeLength();
         uint64_t type = chunkData->getType();
@@ -285,7 +282,6 @@ namespace btrForensics{
     //TODO: shorten function
     uint64_t getChunkLog(const LeafNode* leaf, uint64_t logicalAddr, uint64_t& chunkLogical){
         bool found = false;
-        const BtrfsItem* target(nullptr);
         const ChunkItem* chunk(nullptr);
 
         for(auto item : leaf->itemList) {
@@ -300,7 +296,6 @@ namespace btrForensics{
             chunk = static_cast<const ChunkItem*>(item);
             if(item->itemHead->key.offset <= logicalAddr &&
                (logicalAddr < (item->itemHead->key.offset + chunk->data.getChunkSize()))) {
-                target = item;
                 found = true;
                 break;
             }

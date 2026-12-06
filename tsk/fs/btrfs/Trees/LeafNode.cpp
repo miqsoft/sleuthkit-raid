@@ -20,7 +20,6 @@ namespace btrForensics{
             TSK_ENDIAN_ENUM endian, uint64_t startOffset)
         :BtrfsNode(header)
     {
-        char *diskArr;
         uint64_t itemOffset(0);
         uint32_t itemNum = header -> getNumOfItems();
 

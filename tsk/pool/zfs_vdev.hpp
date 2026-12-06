@@ -64,7 +64,6 @@ private:
     uint64_t nparity;
     uint64_t ashift;
     bool usable;
-    uint64_t create_txg;
     // dRAID-only fields (all 0 for every other vdev type). See
     // ZFSPool::readData()'s "draid" branch (zfs_pool.cpp) for how these
     // combine with `children`/`nparity` to reproduce OpenZFS's declustered

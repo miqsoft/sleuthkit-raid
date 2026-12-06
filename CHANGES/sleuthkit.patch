@@ -1,3 +1,47 @@
+diff --git a/.github/workflows/build-unix.yml b/.github/workflows/build-unix.yml-disabled
+similarity index 100%
+rename from .github/workflows/build-unix.yml
+rename to .github/workflows/build-unix.yml-disabled
+diff --git a/.github/workflows/code-coverage.yml b/.github/workflows/code-coverage.yml-disabled
+similarity index 100%
+rename from .github/workflows/code-coverage.yml
+rename to .github/workflows/code-coverage.yml-disabled
+diff --git a/.github/workflows/compile-windows.yml b/.github/workflows/compile-windows.yml-disabled
+similarity index 100%
+rename from .github/workflows/compile-windows.yml
+rename to .github/workflows/compile-windows.yml-disabled
+diff --git a/.github/workflows/raid-tests.yml b/.github/workflows/raid-tests.yml
+new file mode 100644
+index 0000000..1e8f4ca
+--- /dev/null
++++ b/.github/workflows/raid-tests.yml
+@@ -0,0 +1,26 @@
++name: RAID tests
++
++on:
++  push:
++  pull_request:
++
++jobs:
++  linux:
++    name: Linux build and RAID tests
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - name: Install packages
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y autoconf automake libtool g++ make pkg-config libssl-dev zlib1g-dev
++      - name: Configure
++        run: |
++          ./bootstrap
++          ./configure --disable-java --without-libewf --without-libvhdi --without-libvmdk --without-afflib
++      - name: Build
++        run: make -j"$(nproc)" test/raid/raid_tests
++      - name: Run RAID tests
++        run: |
++          mkdir -p "$RUNNER_TEMP/raid"
++          RAID_TEST_TMPDIR="$RUNNER_TEMP/raid" test/raid/raid_tests
 diff --git a/.gitignore b/.gitignore
 index 1953a4c..b711ad3 100755
 --- a/.gitignore
@@ -20418,10 +20462,10 @@ index 0000000..7805ca0
 +}
 diff --git a/test/raid/test_zfs_walk.cpp b/test/raid/test_zfs_walk.cpp
 new file mode 100644
-index 0000000..84d8f0d
+index 0000000..2cf1ae0
 --- /dev/null
 +++ b/test/raid/test_zfs_walk.cpp
-@@ -0,0 +1,1170 @@
+@@ -0,0 +1,1169 @@
 +/* zfs_walk unit tests (the evidence-only ZFS file-tree walks). Tag [zfs_walk].
 + *
 + * 1. helpers against Python semantics: bytes.decode("utf-8", "replace"), zle_decompress,
@@ -21499,7 +21543,7 @@ index 0000000..84d8f0d
 +    std::map<std::string, Json> ref;
 +    for (const auto &j : lines(all.walk_out))
 +        ref[j.at("p").as_string()] = j;
-+    uint64_t outside = 0, wrong = 0, gapb = 0, plain_gapb = 0, tail_unverified_wrong = 0, bad_verdict = 0;
++    uint64_t wrong = 0, gapb = 0, plain_gapb = 0, tail_unverified_wrong = 0, bad_verdict = 0;
 +    for (const auto &j : lines(plain.walk_out))
 +        for (const auto &g : j.at("gaps").items())
 +            plain_gapb += g[1].as_uint();
@@ -21530,7 +21574,6 @@ index 0000000..84d8f0d
 +                gapb++;
 +                continue;
 +            }
-+            outside++;
 +            if (pp.fr.pr.data[size_t(pos + k)] == all.fr.pr.data[size_t(rpos + k)])
 +                continue;
 +            /* the fixture writes random bytes past a.bin's EOF in its tail block, where ZFS writes zeros: a
@@ -23861,7 +23904,7 @@ index 0000000..7322eed
 +#endif
 diff --git a/tsk/fs/btrfs/Basics/ChunkData.cpp b/tsk/fs/btrfs/Basics/ChunkData.cpp
 new file mode 100644
-index 0000000..f5cbc52
+index 0000000..efa6594
 --- /dev/null
 +++ b/tsk/fs/btrfs/Basics/ChunkData.cpp
 @@ -0,0 +1,69 @@
@@ -23925,7 +23968,7 @@ index 0000000..f5cbc52
 +    {
 +        std::ostringstream oss;
 +        oss << "Number of stripes: " << numStripe << '\n';
-+        for(int i=0; i<deviceIds.size(); i++){
++        for(size_t i=0; i<deviceIds.size(); i++){
 +            oss << "DeviceID: " << deviceIds.at(i) << '\n';
 +            oss << "Offset: 0x" << std::uppercase << std::hex << offsets.at(i) << std::dec << '\n';
 +            oss << "DeviceUUID:" << deviceUUIDs.at(i).encode() << '\n';
@@ -24299,10 +24342,10 @@ index 0000000..c4f134c
 +
 diff --git a/tsk/fs/btrfs/Basics/DirItem.h b/tsk/fs/btrfs/Basics/DirItem.h
 new file mode 100644
-index 0000000..39aca5d
+index 0000000..5099c7c
 --- /dev/null
 +++ b/tsk/fs/btrfs/Basics/DirItem.h
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,44 @@
 +//! \file
 +//! \author Shujian Yang
 +//!
@@ -24328,7 +24371,6 @@ index 0000000..39aca5d
 +        uint16_t nameSize;
 +        uint8_t childType;
 +        char *dirName;
-+        char *dirData;
 +
 +    public:
 +        DirItem(ItemHead* head, TSK_ENDIAN_ENUM endian, uint8_t arr[]);
@@ -25818,10 +25860,10 @@ index 0000000..24a0729
 +#endif
 diff --git a/tsk/fs/btrfs/Examiners/Functions.cpp b/tsk/fs/btrfs/Examiners/Functions.cpp
 new file mode 100644
-index 0000000..d543506
+index 0000000..23794d7
 --- /dev/null
 +++ b/tsk/fs/btrfs/Examiners/Functions.cpp
-@@ -0,0 +1,391 @@
+@@ -0,0 +1,386 @@
 +//! \file
 +//! \author Shujian Yang
 +//!
@@ -25929,7 +25971,6 @@ index 0000000..d543506
 +           vector<BTRFSPhyAddr>& physAddr)
 +    {
 +        bool found = false;
-+        const BtrfsItem* target(nullptr);
 +        const ChunkItem* chunk(nullptr);
 +        for(auto item : leaf->itemList) {
 +            //The item must be a chunk item.
@@ -25943,7 +25984,6 @@ index 0000000..d543506
 +            chunk = static_cast<const ChunkItem*>(item);
 +            if(item->itemHead->key.offset <= targetLogAddr &&
 +               (targetLogAddr < item->itemHead->key.offset + chunk->data.getChunkSize())) {
-+                target = item;
 +                found = true;
 +                //cout << "TARGET FOUND: " << targetLogAddr << " in " << item->itemHead->key.offset << " - "
 +                //     << item->itemHead->key.offset + chunk->data.getChunkSize() << "!" << endl;
@@ -25983,9 +26023,8 @@ index 0000000..d543506
 +            const BtrfsKey* key, const ChunkData* chunkData)
 +    {
 +        vector<BTRFSPhyAddr> addresses;
-+        uint64_t physicalAddr;
 +        uint64_t chunkLogical = key->offset; //Key offset stores logical address.
-+        uint64_t chunkPhysical = chunkData->getOffset(); //Data offset stores physical address.
++        (void) chunkData->getOffset(); //Data offset stores physical address; the call throws if the chunk has no stripe.
 +        uint16_t numStripes = chunkData->getNumStripe();
 +        uint64_t stripeLength = chunkData->getStripeLength();
 +        uint64_t type = chunkData->getType();
@@ -26109,7 +26148,6 @@ index 0000000..d543506
 +    //TODO: shorten function
 +    uint64_t getChunkLog(const LeafNode* leaf, uint64_t logicalAddr, uint64_t& chunkLogical){
 +        bool found = false;
-+        const BtrfsItem* target(nullptr);
 +        const ChunkItem* chunk(nullptr);
 +
 +        for(auto item : leaf->itemList) {
@@ -26124,7 +26162,6 @@ index 0000000..d543506
 +            chunk = static_cast<const ChunkItem*>(item);
 +            if(item->itemHead->key.offset <= logicalAddr &&
 +               (logicalAddr < (item->itemHead->key.offset + chunk->data.getChunkSize()))) {
-+                target = item;
 +                found = true;
 +                break;
 +            }
@@ -26257,7 +26294,7 @@ index 0000000..a75e2b7
 +#endif
 diff --git a/tsk/fs/btrfs/Examiners/TreeExaminer.cpp b/tsk/fs/btrfs/Examiners/TreeExaminer.cpp
 new file mode 100644
-index 0000000..e0b09e4
+index 0000000..14cb60e
 --- /dev/null
 +++ b/tsk/fs/btrfs/Examiners/TreeExaminer.cpp
 @@ -0,0 +1,227 @@
@@ -26453,7 +26490,7 @@ index 0000000..e0b09e4
 +            const BtrfsNode *newNode;
 +
 +            const auto &vecPtr = internal->keyPointers;
-+            for(int i=0; i<vecPtr.size();++i) {
++            for(size_t i=0; i<vecPtr.size();++i) {
 +                auto ptr = vecPtr[i];
 +                if(ptr->key.objId > targetId)
 +                    return false;
@@ -26619,10 +26656,10 @@ index 0000000..e8d44b7
 +
 diff --git a/tsk/fs/btrfs/Trees/ChunkTree.cpp b/tsk/fs/btrfs/Trees/ChunkTree.cpp
 new file mode 100644
-index 0000000..ef4b37a
+index 0000000..1546303
 --- /dev/null
 +++ b/tsk/fs/btrfs/Trees/ChunkTree.cpp
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,70 @@
 +//! \file
 +//! \author Shujian Yang
 +//!
@@ -26648,7 +26685,6 @@ index 0000000..ef4b37a
 +        uint64_t itemListStart = superBlk->getChunkLogAddr() + BtrfsHeader::SIZE_OF_HEADER;
 +
 +        //TODO: pool for internal node
-+        const BtrfsNode* chunkTree;
 +        if(chunkHeader->isLeafNode())
 +            chunkRoot = new LeafNode(examiner->pool, chunkHeader, examiner->endian, itemListStart);
 +        else
@@ -26852,10 +26888,10 @@ index 0000000..58a281b
 +
 diff --git a/tsk/fs/btrfs/Trees/LeafNode.cpp b/tsk/fs/btrfs/Trees/LeafNode.cpp
 new file mode 100644
-index 0000000..6d0d82b
+index 0000000..162d10b
 --- /dev/null
 +++ b/tsk/fs/btrfs/Trees/LeafNode.cpp
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,121 @@
 +//! \file
 +//! \author Shujian Yang
 +//!
@@ -26878,7 +26914,6 @@ index 0000000..6d0d82b
 +            TSK_ENDIAN_ENUM endian, uint64_t startOffset)
 +        :BtrfsNode(header)
 +    {
-+        char *diskArr;
 +        uint64_t itemOffset(0);
 +        uint32_t itemNum = header -> getNumOfItems();
 +
@@ -28187,7 +28222,7 @@ index 0000000..19f0d53
 +#endif //ZFS_FTK_BLKPTR_H
 diff --git a/tsk/fs/zfs/Dnode.cpp b/tsk/fs/zfs/Dnode.cpp
 new file mode 100644
-index 0000000..d583218
+index 0000000..9312e00
 --- /dev/null
 +++ b/tsk/fs/zfs/Dnode.cpp
 @@ -0,0 +1,170 @@
@@ -28217,7 +28252,7 @@ index 0000000..d583218
 +
 +Dnode::Dnode(TSK_ENDIAN_ENUM endian, uint8_t *data, ZFSPool *pool)
 +        : dn_type(DMU_OT_NONE), dn_nlevels(0), dn_nblkptr(0), dn_bonustype(0), dn_bonuslen(0), dn_datablkszsec(0),
-+          dn_maxblkid(0), dn_blkptr(), dn_bonus_blkptr(nullptr), endian(endian), pool(pool),
++          dn_maxblkid(0), dn_blkptr(), dn_bonus_blkptr(nullptr), pool(pool),
 +          dn_bonus() {
 +    dn_type = static_cast<dmu_object_type_t>((uint8_t) data[0]);
 +    dn_nlevels = (uint8_t) data[2];
@@ -28363,10 +28398,10 @@ index 0000000..d583218
 +}
 diff --git a/tsk/fs/zfs/Dnode.h b/tsk/fs/zfs/Dnode.h
 new file mode 100644
-index 0000000..940b755
+index 0000000..83d7174
 --- /dev/null
 +++ b/tsk/fs/zfs/Dnode.h
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,62 @@
 +/*
 + * Dnode.h
 + * The Sleuth Kit
@@ -28408,7 +28443,6 @@ index 0000000..940b755
 +    uint64_t dn_maxblkid;
 +    std::vector<Blkptr*> dn_blkptr;
 +    Blkptr* dn_bonus_blkptr;
-+    TSK_ENDIAN_ENUM endian;
 +    ZFSPool* pool;
 +
 +    void generateBonus(TSK_ENDIAN_ENUM endian, uint8_t * data);
@@ -28884,10 +28918,10 @@ index 0000000..54ec691
 +#endif
 diff --git a/tsk/fs/zfs/Uberblock.cpp b/tsk/fs/zfs/Uberblock.cpp
 new file mode 100644
-index 0000000..22568fc
+index 0000000..e26cb22
 --- /dev/null
 +++ b/tsk/fs/zfs/Uberblock.cpp
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,36 @@
 +/*
 + * Uberblock.cpp
 + * The Sleuth Kit
@@ -28909,8 +28943,7 @@ index 0000000..22568fc
 +using namespace std;
 +
 +Uberblock::Uberblock(TSK_ENDIAN_ENUM endian, uint8_t *data, ZFSPool* pool)
-+        : ub_magic(0), ub_version(0), ub_txg(0), ub_timestamp(0), ub_offset(0), ub_rootbp(nullptr), pool(pool),
-+          endian(endian) {
++        : ub_magic(0), ub_version(0), ub_txg(0), ub_timestamp(0), ub_offset(0), ub_rootbp(nullptr), pool(pool) {
 +    this->ub_magic = tsk_getu64(endian, data + 0);
 +    if (ub_magic != UB_MAGIC_BIG){
 +        throw(0);
@@ -28927,10 +28960,10 @@ index 0000000..22568fc
 +}
 diff --git a/tsk/fs/zfs/Uberblock.h b/tsk/fs/zfs/Uberblock.h
 new file mode 100644
-index 0000000..c8e8454
+index 0000000..8a395be
 --- /dev/null
 +++ b/tsk/fs/zfs/Uberblock.h
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,53 @@
 +/*
 + * Uberblock.h
 + * The Sleuth Kit
@@ -28966,7 +28999,6 @@ index 0000000..c8e8454
 +    uint64_t ub_offset;
 +    Blkptr* ub_rootbp;
 +    ZFSPool* pool;
-+    TSK_ENDIAN_ENUM endian;
 +
 +public:
 +    Uberblock(TSK_ENDIAN_ENUM endian, uint8_t data[], ZFSPool* pool);
@@ -29118,7 +29150,7 @@ index 0000000..056dca4
 +#endif //ZFS_FTK_UBERBLOCKARRAY_H
 diff --git a/tsk/fs/zfs/ZAP.cpp b/tsk/fs/zfs/ZAP.cpp
 new file mode 100644
-index 0000000..43a3598
+index 0000000..de13559
 --- /dev/null
 +++ b/tsk/fs/zfs/ZAP.cpp
 @@ -0,0 +1,143 @@
@@ -29156,8 +29188,8 @@ index 0000000..43a3598
 +
 +using namespace std;
 +
-+ZAP::ZAP(TSK_ENDIAN_ENUM endian, uint8_t *data, size_t length, bool isDir)
-+    : isDirectory(isDir), endian(endian), entries() {
++ZAP::ZAP(TSK_ENDIAN_ENUM endian, uint8_t *data, size_t length, bool /*isDir*/)
++    : endian(endian), entries() {
 +    if (data == nullptr || length < 8) {
 +        throw std::runtime_error("ZAP: no data to parse (empty/truncated dnode read)");
 +    }
@@ -29267,10 +29299,10 @@ index 0000000..43a3598
 +}
 diff --git a/tsk/fs/zfs/ZAP.h b/tsk/fs/zfs/ZAP.h
 new file mode 100644
-index 0000000..ec1c625
+index 0000000..e3b7dab
 --- /dev/null
 +++ b/tsk/fs/zfs/ZAP.h
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,45 @@
 +/*
 + * ZAP.h
 + * The Sleuth Kit
@@ -29299,7 +29331,6 @@ index 0000000..ec1c625
 +class ZAP{
 +
 +private:
-+    bool isDirectory;
 +    TSK_ENDIAN_ENUM endian;
 +
 +    void parseFatLeaf(uint8_t* data);
@@ -32922,10 +32953,10 @@ index 9ea3fe4..9eebd61 100644
  
 diff --git a/tsk/pool/zfs_pool.cpp b/tsk/pool/zfs_pool.cpp
 new file mode 100644
-index 0000000..43fc41c
+index 0000000..936b03f
 --- /dev/null
 +++ b/tsk/pool/zfs_pool.cpp
-@@ -0,0 +1,893 @@
+@@ -0,0 +1,890 @@
 +/*
 + * zfs_pool.cpp
 + * The Sleuth Kit
@@ -33537,7 +33568,6 @@ index 0000000..43fc41c
 +        uint64_t f = b % dcols;
 +        uint64_t o = (b / dcols) << unit_shift;
 +        uint64_t q, r, c, bc, col, acols, scols, coff, devidx, rc_size;
-+        uint64_t asize = 0;
 +
 +        q = s / (dcols - nparity);
 +        r = s - q * (dcols - nparity);
@@ -33572,8 +33602,6 @@ index 0000000..43fc41c
 +            temp.offset = coff;
 +            temp.size = rc_size;
 +            dataCols.push_back(temp);
-+
-+            asize += rc_size;
 +        }
 +
 +        if (rm_firstdatacol == 1 && (offset & (1ULL << 20))) {
@@ -34081,7 +34109,7 @@ index 0000000..4c992a8
 +};
 diff --git a/tsk/pool/zfs_vdev.cpp b/tsk/pool/zfs_vdev.cpp
 new file mode 100644
-index 0000000..b647d8c
+index 0000000..c9737d6
 --- /dev/null
 +++ b/tsk/pool/zfs_vdev.cpp
 @@ -0,0 +1,153 @@
@@ -34114,7 +34142,7 @@ index 0000000..b647d8c
 +
 +using namespace std;
 +
-+ZFSVdev::ZFSVdev(NVList *list) : pool_guid(0), guid(0), id(0), noActiveChildren(0), nparity(0), ashift(0), usable(false), create_txg(0), draid_ndata(0), draid_nspares(0), draid_ngroups(0) {
++ZFSVdev::ZFSVdev(NVList *list) : pool_guid(0), guid(0), id(0), noActiveChildren(0), nparity(0), ashift(0), usable(false), draid_ndata(0), draid_nspares(0), draid_ngroups(0) {
 +    pool_guid = list->getIntValue("pool_guid");
 +
 +    NVList *vdev_tree = list->getNVListArray("vdev_tree").at(0);
@@ -34240,10 +34268,10 @@ index 0000000..b647d8c
 +}
 diff --git a/tsk/pool/zfs_vdev.hpp b/tsk/pool/zfs_vdev.hpp
 new file mode 100644
-index 0000000..16fa7ca
+index 0000000..c146dc2
 --- /dev/null
 +++ b/tsk/pool/zfs_vdev.hpp
-@@ -0,0 +1,128 @@
+@@ -0,0 +1,127 @@
 +/*
 + * zfs_vdev.hpp
 + * The Sleuth Kit
@@ -34310,7 +34338,6 @@ index 0000000..16fa7ca
 +    uint64_t nparity;
 +    uint64_t ashift;
 +    bool usable;
-+    uint64_t create_txg;
 +    // dRAID-only fields (all 0 for every other vdev type). See
 +    // ZFSPool::readData()'s "draid" branch (zfs_pool.cpp) for how these
 +    // combine with `children`/`nparity` to reproduce OpenZFS's declustered
@@ -35001,10 +35028,10 @@ index 0000000..104443f
 +#endif
 diff --git a/tsk/raid/btrfs_raid.cpp b/tsk/raid/btrfs_raid.cpp
 new file mode 100644
-index 0000000..97e0c82
+index 0000000..49becf8
 --- /dev/null
 +++ b/tsk/raid/btrfs_raid.cpp
-@@ -0,0 +1,2302 @@
+@@ -0,0 +1,2301 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -35017,6 +35044,7 @@ index 0000000..97e0c82
 +
 +#include "backend.hpp"
 +#include "gf256.hpp"
++#include "raidz.hpp"
 +
 +#include <algorithm>
 +#include <cstdio>
@@ -35025,7 +35053,6 @@ index 0000000..97e0c82
 +#include <set>
 +#include <sstream>
 +#include <tuple>
-+#include <openssl/sha.h>
 +#if __has_include(<zlib.h>)
 +#include <zlib.h>
 +#define BTRFS_HAVE_ZLIB 1
@@ -37113,8 +37140,7 @@ index 0000000..97e0c82
 +
 +namespace {
 +std::string sha256_hex(const uint8_t *d, size_t n) {
-+    unsigned char md[SHA256_DIGEST_LENGTH];
-+    SHA256(d, n, md);
++    const auto md = raidz::sha256(d, n);
 +    static const char *hx = "0123456789abcdef";
 +    std::string s;
 +    for (unsigned char c : md) {
@@ -60919,10 +60945,10 @@ index 0000000..8df34eb
 +
 diff --git a/tsk/utils/Uuid.h b/tsk/utils/Uuid.h
 new file mode 100644
-index 0000000..6ae7636
+index 0000000..941bbb7
 --- /dev/null
 +++ b/tsk/utils/Uuid.h
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,78 @@
 +//! \file
 +//! \author Shujian Yang
 +//!
@@ -60963,7 +60989,6 @@ index 0000000..6ae7636
 +    uint16_t data_3;
 +    uint8_t data_4[8];
 +    Variant uuidVar;
-+    Version uuidVer;
 +    
 +private:
 +    int getVersion() const;

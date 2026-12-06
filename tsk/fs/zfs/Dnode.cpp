@@ -24,7 +24,7 @@ using namespace std;
 
 Dnode::Dnode(TSK_ENDIAN_ENUM endian, uint8_t *data, ZFSPool *pool)
         : dn_type(DMU_OT_NONE), dn_nlevels(0), dn_nblkptr(0), dn_bonustype(0), dn_bonuslen(0), dn_datablkszsec(0),
-          dn_maxblkid(0), dn_blkptr(), dn_bonus_blkptr(nullptr), endian(endian), pool(pool),
+          dn_maxblkid(0), dn_blkptr(), dn_bonus_blkptr(nullptr), pool(pool),
           dn_bonus() {
     dn_type = static_cast<dmu_object_type_t>((uint8_t) data[0]);
     dn_nlevels = (uint8_t) data[2];

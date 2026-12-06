@@ -1075,7 +1075,7 @@ TEST_CASE("zfs_walk --opt per_position: E4 parse form, walk_out gaps and reasons
     std::map<std::string, Json> ref;
     for (const auto &j : lines(all.walk_out))
         ref[j.at("p").as_string()] = j;
-    uint64_t outside = 0, wrong = 0, gapb = 0, plain_gapb = 0, tail_unverified_wrong = 0, bad_verdict = 0;
+    uint64_t wrong = 0, gapb = 0, plain_gapb = 0, tail_unverified_wrong = 0, bad_verdict = 0;
     for (const auto &j : lines(plain.walk_out))
         for (const auto &g : j.at("gaps").items())
             plain_gapb += g[1].as_uint();
@@ -1106,7 +1106,6 @@ TEST_CASE("zfs_walk --opt per_position: E4 parse form, walk_out gaps and reasons
                 gapb++;
                 continue;
             }
-            outside++;
             if (pp.fr.pr.data[size_t(pos + k)] == all.fr.pr.data[size_t(rpos + k)])
                 continue;
             /* the fixture writes random bytes past a.bin's EOF in its tail block, where ZFS writes zeros: a

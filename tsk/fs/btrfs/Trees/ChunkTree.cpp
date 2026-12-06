@@ -23,7 +23,6 @@ namespace btrForensics {
         uint64_t itemListStart = superBlk->getChunkLogAddr() + BtrfsHeader::SIZE_OF_HEADER;
 
         //TODO: pool for internal node
-        const BtrfsNode* chunkTree;
         if(chunkHeader->isLeafNode())
             chunkRoot = new LeafNode(examiner->pool, chunkHeader, examiner->endian, itemListStart);
         else

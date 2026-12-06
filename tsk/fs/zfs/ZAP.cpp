@@ -32,8 +32,8 @@ const uint64_t FAT_LEAF_MAGIC = 0x8000000000000000;
 
 using namespace std;
 
-ZAP::ZAP(TSK_ENDIAN_ENUM endian, uint8_t *data, size_t length, bool isDir)
-    : isDirectory(isDir), endian(endian), entries() {
+ZAP::ZAP(TSK_ENDIAN_ENUM endian, uint8_t *data, size_t length, bool /*isDir*/)
+    : endian(endian), entries() {
     if (data == nullptr || length < 8) {
         throw std::runtime_error("ZAP: no data to parse (empty/truncated dnode read)");
     }

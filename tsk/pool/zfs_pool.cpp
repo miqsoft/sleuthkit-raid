@@ -609,7 +609,6 @@ void ZFSPool::readData(int tvdev_id, uint64_t offset, uint64_t length, vector<ch
         uint64_t f = b % dcols;
         uint64_t o = (b / dcols) << unit_shift;
         uint64_t q, r, c, bc, col, acols, scols, coff, devidx, rc_size;
-        uint64_t asize = 0;
 
         q = s / (dcols - nparity);
         r = s - q * (dcols - nparity);
@@ -644,8 +643,6 @@ void ZFSPool::readData(int tvdev_id, uint64_t offset, uint64_t length, vector<ch
             temp.offset = coff;
             temp.size = rc_size;
             dataCols.push_back(temp);
-
-            asize += rc_size;
         }
 
         if (rm_firstdatacol == 1 && (offset & (1ULL << 20))) {

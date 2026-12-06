@@ -33,7 +33,6 @@ private:
     uint64_t ub_offset;
     Blkptr* ub_rootbp;
     ZFSPool* pool;
-    TSK_ENDIAN_ENUM endian;
 
 public:
     Uberblock(TSK_ENDIAN_ENUM endian, uint8_t data[], ZFSPool* pool);

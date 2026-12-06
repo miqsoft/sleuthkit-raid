@@ -39,7 +39,6 @@ private:
     uint64_t dn_maxblkid;
     std::vector<Blkptr*> dn_blkptr;
     Blkptr* dn_bonus_blkptr;
-    TSK_ENDIAN_ENUM endian;
     ZFSPool* pool;
 
     void generateBonus(TSK_ENDIAN_ENUM endian, uint8_t * data);

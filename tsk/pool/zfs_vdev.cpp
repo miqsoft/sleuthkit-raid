@@ -27,7 +27,7 @@
 
 using namespace std;
 
-ZFSVdev::ZFSVdev(NVList *list) : pool_guid(0), guid(0), id(0), noActiveChildren(0), nparity(0), ashift(0), usable(false), create_txg(0), draid_ndata(0), draid_nspares(0), draid_ngroups(0) {
+ZFSVdev::ZFSVdev(NVList *list) : pool_guid(0), guid(0), id(0), noActiveChildren(0), nparity(0), ashift(0), usable(false), draid_ndata(0), draid_nspares(0), draid_ngroups(0) {
     pool_guid = list->getIntValue("pool_guid");
 
     NVList *vdev_tree = list->getNVListArray("vdev_tree").at(0);

@@ -58,7 +58,7 @@ namespace btrForensics{
     {
         std::ostringstream oss;
         oss << "Number of stripes: " << numStripe << '\n';
-        for(int i=0; i<deviceIds.size(); i++){
+        for(size_t i=0; i<deviceIds.size(); i++){
             oss << "DeviceID: " << deviceIds.at(i) << '\n';
             oss << "Offset: 0x" << std::uppercase << std::hex << offsets.at(i) << std::dec << '\n';
             oss << "DeviceUUID:" << deviceUUIDs.at(i).encode() << '\n';

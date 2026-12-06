@@ -23,7 +23,6 @@ namespace btrForensics {
         uint16_t nameSize;
         uint8_t childType;
         char *dirName;
-        char *dirData;
 
     public:
         DirItem(ItemHead* head, TSK_ENDIAN_ENUM endian, uint8_t arr[]);
