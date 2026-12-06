@@ -343,7 +343,8 @@ TEST_CASE("ddf: Starting_Block is carried raw (added as a byte offset)", "[ddf]"
     std::vector<SourcePtr> v;
     for (uint32_t r : {0x11u, 0x22u, 0x33u})
         v.push_back(std::make_shared<MemSrc>(ddf_member(guid('A'), r, pdrs, {{guid('V'), 0, "x"}}, {c})));
-    const VirtualDisk &vd = ddf::parse(v, {"a", "b", "c"}).at(0).virtual_disks.at(0).vd;
+    auto cfgs = ddf::parse(v, {"a", "b", "c"});
+    const VirtualDisk &vd = cfgs.at(0).virtual_disks.at(0).vd;
     CHECK(vd.layout == int(Layout::LEFT_ASYMMETRIC));
     CHECK(vd.disk_map.at(0).offset == 7);
     CHECK(vd.disk_map.at(2).offset == 4096);
@@ -358,7 +359,8 @@ TEST_CASE("ddf: 0xFFFFFFFF in Physical_Disk_Sequence does not consume a role", "
     std::vector<SourcePtr> v;
     for (uint32_t r : {0x11u, 0x33u})
         v.push_back(std::make_shared<MemSrc>(ddf_member(guid('A'), r, pdrs, {{guid('V'), 0, "x"}}, {c})));
-    const VirtualDisk &vd = ddf::parse(v, {"a", "c"}).at(0).virtual_disks.at(0).vd;
+    auto cfgs = ddf::parse(v, {"a", "c"});
+    const VirtualDisk &vd = cfgs.at(0).virtual_disks.at(0).vd;
     REQUIRE(vd.disk_map.size() == 2);
     CHECK(vd.disk_map.at(0).name == "a");
     CHECK(vd.disk_map.at(1).name == "c"); /* sec*count + i, i counts only non-FF entries */

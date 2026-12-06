@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <unistd.h>
+#include <utility>
 
 using namespace tsk_raid;
 
@@ -834,9 +835,9 @@ TEST_CASE("source_as_img: strict metadata reads, no cache over-read", "[core]") 
     /* a read touching it fails and is recorded as [pos, n, first reason] */
     CHECK(tsk_img_read(ii, 65536, out, 4096) == -1);
     REQUIRE(mf.size() == 1);
-    CHECK(mf[0][0].as_uint() == 65536);
-    CHECK(mf[0][1].as_uint() == 4096);
-    CHECK(mf[0][2].as_string() == "mapfile: '-' bad-sector at member offset 66048");
+    CHECK(std::as_const(mf)[0][0].as_uint() == uint64_t{65536});
+    CHECK(std::as_const(mf)[0][1].as_uint() == uint64_t{4096});
+    CHECK(std::as_const(mf)[0][2].as_string() == "mapfile: '-' bad-sector at member offset 66048");
     CHECK(std::string(tsk_error_get()).find("unrecoverable") != std::string::npos);
     /* clipped at the image end */
     CHECK(tsk_img_read(ii, buf.size() - 100, out, 4096) == 100);
@@ -917,9 +918,9 @@ TEST_CASE("json: uint64 above INT64_MAX stays exact", "[core]") {
     using tsk_raid::Json;
     const uint64_t big = 18446744073709551557ULL; /* > 2^63, not representable as double */
     Json j = Json::parse("[18446744073709551557, 9223372036854775807, -9223372036854775808, 18446744073709551616]");
-    REQUIRE(j[0].type() == Json::Type::Int);
-    REQUIRE(j[0].as_uint() == big);
-    REQUIRE_THROWS(j[0].as_int());
+    REQUIRE(std::as_const(j)[0].type() == Json::Type::Int);
+    REQUIRE(std::as_const(j)[0].as_uint() == big);
+    REQUIRE_THROWS(std::as_const(j)[0].as_int());
     REQUIRE(j[1].as_int() == INT64_MAX);
     REQUIRE(j[2].as_int() == INT64_MIN);
     REQUIRE(j[3].type() == Json::Type::Double); /* 2^64: beyond uint64, as before */
