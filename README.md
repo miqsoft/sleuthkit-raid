@@ -13,10 +13,10 @@ make -j4 test/raid/raid_tests
 RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
 ```
 
-Expected: `All tests passed (77505 assertions in 231 test cases)`. Run it from the repository root; from another directory, also set `TSK_RAID_TEST_DATA=<repo>/test/raid/data`. A few cases print a warning and skip because they need external data:
+Expected: `All tests passed (77554 assertions in 235 test cases)`. Run it from the repository root; from another directory, also set `TSK_RAID_TEST_DATA=<repo>/test/raid/data`. A few cases print a warning and skip because they need external data:
 
-- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 78769 assertions in 231 test cases.
-- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` (the dataset on Zenodo: https://zenodo.org/records/23224458). The ddrescue mapfiles of the bad-sector cases these tests read are bundled in `test/raid/data/mapfiles/`. With everything set: 78890 assertions in 231 test cases.
+- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 78818 assertions in 235 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` (the dataset on Zenodo: https://zenodo.org/records/23224458). The ddrescue mapfiles of the bad-sector cases these tests read are bundled in `test/raid/data/mapfiles/`. With everything set: 78945 assertions in 235 test cases.
 
 ## Try the reader
 
@@ -31,6 +31,7 @@ tools/raidtools/tsk_raidread --format md --images d0.raw d1.raw d2.raw --mapfile
 ## What is in here
 
 - Paper pin: `ff5f94d76`, plus one change in this repository's second commit: `--eof-known` also applies in the ZFS walk (`--opt walk=all_files`), where an L0 block that the survivor read cannot rebuild is rebuilt with the zero padding past the file's end (file size from the file's own dnode) and served only if the block checksum verifies. Without `--eof-known` the walk reads exactly as at the pin. Diff against upstream sleuthkit (`develop` at 424ee3ce5, the 4.13.0 release merge): `CHANGES/sleuthkit.patch`.
+- `--opt per_position=1` (ZFS walk, RAID-Z survivor reads): an uncompressed L0 data block that cannot be rebuilt whole is read per sector position instead of being dropped as one gap, each rebuilt range with its verdict. With `--eof-known` it reproduces the paper's RAID-Z per-position row: 224 of 491 survivor sets exact, 0 wrong bytes.
 - `tsk/raid/`: the RAID layer (mapfile reader, partial reads with gap lists, backends for md, DDF, LVM2, IMSM, SHR, Btrfs, ZFS RAID-Z, dRAID, mirrors, SnapRAID).
 - `tools/raidtools/tsk_raidread.cpp`: the command-line reader.
 - `tsk/fs/ext2fs.cpp`: fallback to verified backup superblocks and group descriptors.

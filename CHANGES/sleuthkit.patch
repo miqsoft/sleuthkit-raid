@@ -20418,10 +20418,10 @@ index 0000000..7805ca0
 +}
 diff --git a/test/raid/test_zfs_walk.cpp b/test/raid/test_zfs_walk.cpp
 new file mode 100644
-index 0000000..0ed1e07
+index 0000000..84d8f0d
 --- /dev/null
 +++ b/test/raid/test_zfs_walk.cpp
-@@ -0,0 +1,956 @@
+@@ -0,0 +1,1170 @@
 +/* zfs_walk unit tests (the evidence-only ZFS file-tree walks). Tag [zfs_walk].
 + *
 + * 1. helpers against Python semantics: bytes.decode("utf-8", "replace"), zle_decompress,
@@ -21377,6 +21377,220 @@ index 0000000..0ed1e07
 +    CHECK(rt.at("eof_known_zero").as_int() > 0);
 +    CHECK_FALSE(plain.fr.stats.at("route_totals").has("eof_known_zero"));
 +    CHECK(eof.fr.stats.at("eof_known").as_bool());
++}
++
++/* ---- --opt per_position=1: the per-position read of refused L0 data blocks ---- */
++
++/* every rebuilt range carries a verdict of the closed set */
++static bool pp_verdict_ok(const std::string &v) {
++    return v == "block checksum verified" || v == "parity cross-check agrees" || v == "unverifiable rebuild";
++}
++
++/* E3b form: every byte of `pp` outside its failed blocks and per-position gaps equals the all-member read */
++static void pp_check_e3b(const Run &pp, const Run &all, uint64_t *outside, uint64_t *gap_bytes, uint64_t *wrong) {
++    std::map<std::string, const Json *> ref;
++    uint64_t bad_reason = 0, bad_verdict = 0, bad_record = 0;
++    for (const auto &f : all.fr.stats.at("files").items())
++        ref[f.at("path").as_string()] = &f;
++    for (const auto &f : pp.fr.stats.at("files").items()) {
++        auto it = ref.find(f.at("path").as_string());
++        if (it == ref.end())
++            continue;
++        const uint64_t bs = f.at("datablksz").as_uint(), span = f.at("n_l0").as_uint() * bs;
++        std::vector<bool> gm(size_t(span), false);
++        for (const auto &x : f.at("failed").items())
++            for (uint64_t b = x[0].as_uint() * bs; b < (x[0].as_uint() + 1) * bs && b < span; b++)
++                gm[size_t(b)] = true;
++        if (!f.has("gaps") || !f.has("rebuilt") || !f.has("size")) {
++            bad_record++;
++            continue;
++        }
++        if (!f.at("size").is_null() && it->second->has("blob_offset"))
++            bad_record += f.at("size").as_uint() > span;
++        for (const auto &g : f.at("gaps").items()) {
++            bad_reason += g[2].as_string().rfind("data: per_position: ", 0) != 0;
++            for (uint64_t b = g[0].as_uint(); b < g[0].as_uint() + g[1].as_uint() && b < span; b++)
++                gm[size_t(b)] = true;
++        }
++        for (const auto &r : f.at("rebuilt").items())
++            bad_verdict += !pp_verdict_ok(r[2].as_string());
++        const uint64_t a = f.at("blob_offset").as_uint(), b = it->second->at("blob_offset").as_uint();
++        for (uint64_t k = 0; k < span; k++) {
++            if (gm[size_t(k)]) {
++                (*gap_bytes)++;
++                continue;
++            }
++            (*outside)++;
++            if (pp.fr.pr.data[size_t(a + k)] != all.fr.pr.data[size_t(b + k)])
++                (*wrong)++;
++        }
++    }
++    CHECK(bad_record == 0);
++    CHECK(bad_reason == 0);
++    CHECK(bad_verdict == 0);
++}
++
++TEST_CASE("zfs_walk --opt per_position: synthetic 8-wide RAID-Z2, 3 members gone, E3b form",
++          "[zfs_walk][per_position]") {
++    const auto img = build_pool("pp8", 8, 2);
++    const Run all = walk(img, {0, 1, 2, 3, 4, 5, 6, 7}, {{"column_partial", "1"}});
++    for (const std::vector<int> &held : {std::vector<int>{0, 2, 4, 5, 7}, std::vector<int>{1, 3, 4, 6, 7}}) {
++        const Run plain = walk(img, held, {{"column_partial", "1"}});
++        const Run off = walk(img, held, {{"column_partial", "1"}, {"per_position", "0"}});
++        const Run pp = walk(img, held, {{"column_partial", "1"}, {"per_position", "1"}});
++        /* flag off: byte for byte the read without the option */
++        CHECK(off.fr.pr.data == plain.fr.pr.data);
++        CHECK(summary(off.fr).dump() == summary(plain.fr).dump());
++        CHECK(!off.fr.stats.has("per_position"));
++        /* flag on: blocks no longer failed whole; every byte outside the gaps is the all-member byte */
++        CHECK(pp.fr.stats.at("per_position").as_bool());
++        const Json &rt = pp.fr.stats.at("route_totals");
++        REQUIRE(rt.has("per_position"));
++        CHECK(rt.at("per_position").as_int() > 0);
++        CHECK(pp.fr.stats.at("per_position_totals").at("blocks").as_int() == rt.at("per_position").as_int());
++        uint64_t out_pp = 0, gap_pp = 0, wrong_pp = 0;
++        pp_check_e3b(pp, all, &out_pp, &gap_pp, &wrong_pp);
++        CHECK(wrong_pp == 0);
++        /* the plain read's served bytes (outside its failed blocks) */
++        uint64_t plain_served = 0;
++        for (const auto &f : plain.fr.stats.at("files").items())
++            plain_served += (f.at("n_l0").as_uint() - f.at("failed").size()) * f.at("datablksz").as_uint();
++        CHECK(out_pp > plain_served);
++        uint64_t failed_pp = 0, failed_plain = 0;
++        for (const auto &f : pp.fr.stats.at("files").items())
++            failed_pp += f.at("failed").size();
++        for (const auto &f : plain.fr.stats.at("files").items())
++            failed_plain += f.at("failed").size();
++        CHECK(failed_pp + uint64_t(rt.at("per_position").as_int()) == failed_plain);
++        /* the reason of a per-position gap names the unknown columns against nparity */
++        bool seen = false;
++        for (const auto &f : pp.fr.stats.at("files").items())
++            for (const auto &g : f.at("gaps").items())
++                seen = seen || g[2].as_string().find("exceeds this vdev's nparity (2)") != std::string::npos;
++        CHECK(seen);
++    }
++    /* all members: nothing refused, per_position changes nothing */
++    const Run allpp = walk(img, {0, 1, 2, 3, 4, 5, 6, 7}, {{"column_partial", "1"}, {"per_position", "1"}});
++    CHECK(allpp.fr.pr.data == all.fr.pr.data);
++    CHECK(!allpp.fr.stats.at("route_totals").has("per_position"));
++    if (!std::getenv("RAID_TEST_KEEP"))
++        for (const auto &p : img)
++            std::remove(p.c_str());
++}
++
++TEST_CASE("zfs_walk --opt per_position: E4 parse form, walk_out gaps and reasons", "[zfs_walk][per_position]") {
++    const auto img = build_pool("pp4e", 4, 2);
++    const std::string d = tmpdir();
++    const Run all = walk(img, {0, 1, 2, 3}, {{"block_reader", "raidz"}, {"walk_out", d + "/pp_all.jsonl"}});
++    const Run plain = walk(img, {0}, {{"block_reader", "raidz"}, {"walk_out", d + "/pp_plain.jsonl"}});
++    const Run off = walk(img, {0}, {{"block_reader", "raidz"}, {"walk_out", d + "/pp_off.jsonl"}, {"per_position", "0"}});
++    const Run pp = walk(img, {0}, {{"block_reader", "raidz"}, {"walk_out", d + "/pp_on.jsonl"}, {"per_position", "1"}});
++    CHECK(off.walk_out == plain.walk_out);
++    CHECK(off.fr.pr.data == plain.fr.pr.data);
++    auto lines = [](const std::string &s) {
++        std::vector<Json> v;
++        std::stringstream ss(s);
++        std::string l;
++        while (std::getline(ss, l))
++            if (!l.empty())
++                v.push_back(Json::parse(l));
++        return v;
++    };
++    std::map<std::string, Json> ref;
++    for (const auto &j : lines(all.walk_out))
++        ref[j.at("p").as_string()] = j;
++    uint64_t outside = 0, wrong = 0, gapb = 0, plain_gapb = 0, tail_unverified_wrong = 0, bad_verdict = 0;
++    for (const auto &j : lines(plain.walk_out))
++        for (const auto &g : j.at("gaps").items())
++            plain_gapb += g[1].as_uint();
++    size_t nfiles = 0;
++    for (const auto &j : lines(pp.walk_out)) {
++        REQUIRE(j.has("gap_reasons"));
++        REQUIRE(j.has("rebuilt"));
++        CHECK(j.at("gap_reasons").size() == j.at("gaps").size());
++        auto it = ref.find(j.at("p").as_string());
++        if (it == ref.end())
++            continue;
++        nfiles++;
++        const uint64_t pos = j.at("segs")[0][1].as_uint(), size = j.at("s").as_uint();
++        const uint64_t rpos = it->second.at("segs")[0][1].as_uint();
++        std::vector<bool> gm(size_t(size), false), unv(size_t(size), false);
++        for (const auto &g : j.at("gaps").items())
++            for (uint64_t b = g[0].as_uint() - pos; b < g[0].as_uint() - pos + g[1].as_uint(); b++)
++                gm[size_t(b)] = true;
++        for (const auto &r : j.at("rebuilt").items())
++            bad_verdict += !pp_verdict_ok(r[2].as_string());
++        for (const auto &r : j.at("rebuilt").items())
++            if (r[2].as_string() != "block checksum verified")
++                for (uint64_t b = r[0].as_uint() - pos; b < r[0].as_uint() - pos + r[1].as_uint(); b++)
++                    unv[size_t(b)] = true;
++        const uint64_t bs = j.at("bs").as_uint(), tail = (size ? size - 1 : 0) / bs * bs;
++        for (uint64_t k = 0; k < size; k++) {
++            if (gm[size_t(k)]) {
++                gapb++;
++                continue;
++            }
++            outside++;
++            if (pp.fr.pr.data[size_t(pos + k)] == all.fr.pr.data[size_t(rpos + k)])
++                continue;
++            /* the fixture writes random bytes past a.bin's EOF in its tail block, where ZFS writes zeros: a
++             * position rebuilt there with the padding taken as zero (no checksum can confirm it while other
++             * positions stay unsolved) is wrong on this fixture only, and it is tagged an unverified rebuild */
++            if (k >= tail && unv[size_t(k)])
++                tail_unverified_wrong++;
++            else
++                wrong++;
++        }
++    }
++    CHECK(nfiles > 0);
++    CHECK(bad_verdict == 0);
++    CHECK(wrong == 0);
++    CHECK(tail_unverified_wrong == 505); /* block 19, bytes +1536..+2047: one 512-byte piece */
++    CHECK(gapb < plain_gapb);
++    CHECK(pp.fr.stats.at("route_totals").has("per_position"));
++    for (const char *f : {"/pp_all.jsonl", "/pp_plain.jsonl", "/pp_off.jsonl", "/pp_on.jsonl"})
++        std::remove((d + f).c_str());
++    if (!std::getenv("RAID_TEST_KEEP"))
++        for (const auto &p : img)
++            std::remove(p.c_str());
++}
++
++TEST_CASE("zfs_walk --opt per_position: argument contract", "[zfs_walk][per_position]") {
++    Request req;
++    req.format = "zfs";
++    req.images = {"/nonexistent/a.raw"};
++    req.mapfiles = {"-"};
++    req.opts = {{"walk", "all_files"}, {"per_position", "2"}};
++    try {
++        zfs_read_file(req);
++        FAIL("no refusal");
++    } catch (const Refusal &e) {
++        CHECK(e.stage() == "arguments");
++        CHECK(std::string(e.what()).find("per_position") != std::string::npos);
++    }
++}
++
++TEST_CASE("zfs_walk --opt per_position: corpus 8-wide RAID-Z2, 3 members gone (RAID_CORPUS; skipped when unset)",
++          "[zfs_walk][per_position]") {
++    const char *c = std::getenv("RAID_CORPUS");
++    if (!c || !*c) {
++        WARN("RAID_CORPUS unset: corpus test skipped");
++        return;
++    }
++    std::vector<std::string> imgs;
++    for (int i = 0; i < 8; i++)
++        imgs.push_back(std::string(c) + "/c4_zfs_raidz2_8disk/clean_realistic/disk" + std::to_string(i) + ".raw");
++    const std::vector<int> held{0, 1, 2, 3, 5};
++    const Run all = walk(imgs, {0, 1, 2, 3, 4, 5, 6, 7}, {{"column_partial", "1"}, {"eof_known", "1"}});
++    const Run off = walk(imgs, held, {{"column_partial", "1"}, {"eof_known", "1"}, {"per_position", "0"}});
++    const Run pp = walk(imgs, held, {{"column_partial", "1"}, {"eof_known", "1"}, {"per_position", "1"}});
++    /* flag off: the read of the same members without the option (the --eof-known pin above) */
++    CHECK(sha_hex(off.fr.pr.data.data(), off.fr.pr.data.size()) ==
++          "902615b29c48ba09c3d7dd9f48fedee0b3c85e6a2bb0d154876c67e896d02154");
++    uint64_t outside = 0, gapb = 0, wrong = 0;
++    pp_check_e3b(pp, all, &outside, &gapb, &wrong);
++    CHECK(wrong == 0);
++    CHECK(pp.fr.stats.at("route_totals").at("per_position").as_int() > 0);
 +}
 diff --git a/tools/pooltools/pcat.cpp b/tools/pooltools/pcat.cpp
 new file mode 100644
@@ -56870,10 +57084,10 @@ index 0000000..a326c72
 +#endif
 diff --git a/tsk/raid/zfs_walk.cpp b/tsk/raid/zfs_walk.cpp
 new file mode 100644
-index 0000000..13aabad
+index 0000000..d2cd17f
 --- /dev/null
 +++ b/tsk/raid/zfs_walk.cpp
-@@ -0,0 +1,2919 @@
+@@ -0,0 +1,3118 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -56938,6 +57152,7 @@ index 0000000..13aabad
 +#include <cstring>
 +#include <fstream>
 +#include <functional>
++#include <limits>
 +#include <map>
 +#include <memory>
 +#include <optional>
@@ -58982,6 +59197,109 @@ index 0000000..13aabad
 +    return out;
 +}
 +
++/* The per-position read of an L0 FILE-DATA block the survivor read refused (--opt per_position=1). Only for an uncompressed block (psize == lsize, compression off) whose block
++ * pointer the walk reached through verified metadata (iter_l0_blkptrs: every dnode / indirect block above
++ * it passed its checksum); metadata blocks never come here and keep the whole-and-verified rule. Each
++ * sector position (refined to 512-byte pieces) is solved on its own by raidz::read_row_tolerant over the
++ * held members (absent members are absent children), as the unreadable-sector path does:
++ *   - every byte of a held data column is returned as read;
++ *   - a position with at most nparity unknown columns is rebuilt and returned, tagged rebuilt, each range
++ *     with the reader's verdict (raidz::rebuilt_labels): "block checksum verified" when every position
++ *     solves and the block checksum matches (a mismatch withholds the rebuild, as before), else "parity
++ *     cross-check agrees" where the position was cross-checked, else "unverifiable rebuild";
++ *   - at a position with more unknown columns the missing data columns are gaps, each with its reason;
++ *   - with the file size from the file's own dnode bonus, the 512-byte data pieces wholly at or past EOF
++ *     and the alignment padding past psize are taken as known zeros (the bound's known_past_eof),
++ *     without a checksum to confirm them.
++ * The best DVA (fewest gap bytes) is kept. The bytes go into the primary output. */
++struct PerPosResult {
++    bool served = false; /* read: data / gaps / rebuilt below */
++    Bytes data;          /* the block's first min(psize, bs) bytes, zero in the gaps */
++    std::vector<std::tuple<uint64_t, uint64_t, std::string>> gaps;    /* block-relative (off, len, reason) */
++    std::vector<std::tuple<uint64_t, uint64_t, std::string>> rebuilt; /* block-relative (off, len, verdict) */
++    uint64_t padding_pieces = 0; /* known pieces that did not read and were taken as zeros */
++    std::string note;
++};
++
++PerPosResult per_position_read(Reader &reader, const BP &bp, uint64_t blkid, uint64_t bs,
++                               const std::optional<uint64_t> &size) {
++    PerPosResult out;
++    const std::string ns = "per_position_not_served: ";
++    if (bp.embedded || bp.is_hole() || bp.dvas.empty()) {
++        out.note = ns + "not applicable (embedded, hole or no DVA)";
++        return out;
++    }
++    if (bp.psize != bp.lsize || bp.compress != ZIO_COMPRESS_OFF) {
++        out.note = ns + "compressed block (a column of compressed bytes is not file bytes)";
++        return out;
++    }
++    std::unique_ptr<Fl4Verifier> v;
++    if (bp.checksum == ZIO_CHECKSUM_FLETCHER_4 && bp.has_cksum)
++        v = std::make_unique<Fl4Verifier>(bp.cksum, bp.psize);
++    const raidz::Children base = reader.children();
++    const uint64_t off = blkid * bs, n = std::min<uint64_t>(bp.psize, bs);
++    uint64_t best_lost = 0;
++    std::vector<std::string> why;
++    for (size_t k = 0; k < bp.dvas.size(); k++) {
++        const std::string dv = "dva" + std::to_string(k);
++        const RaidzMap rm = columns(bp, bp.dvas[k], reader.ashift, reader.dcols, reader.nparity);
++        raidz::Children ch = base;
++        size_t used = 0;
++        if (size && *size >= off) {
++            /* every piece at or past min(EOF, psize) in the row's data, padding past psize included */
++            const uint64_t eof = std::min<uint64_t>(*size - off, bp.psize);
++            const raidz::KnownSectors known =
++                raidz::eof_known_sectors(rm, off, std::numeric_limits<uint64_t>::max() / 2, off + eof);
++            if (!known.empty()) {
++                used = raidz::known_unreadable(rm, base, known);
++                ch = raidz::known_zero_children(rm, base, known);
++            }
++        }
++        std::vector<std::pair<uint64_t, uint64_t>> served;
++        raidz::RowResult r;
++        try {
++            r = raidz::read_row_tolerant(rm, ch, uint64_t(1) << reader.ashift, v.get(), &served);
++        } catch (const std::exception &e) {
++            why.push_back(head(dv + ": " + e.what(), 200));
++            continue;
++        }
++        std::vector<std::tuple<uint64_t, uint64_t, std::string>> gaps, reb;
++        uint64_t lost = 0;
++        for (const auto &f : r.failures) {
++            if (f.off >= n)
++                continue;
++            const uint64_t e = std::min<uint64_t>(f.off + f.len, n);
++            gaps.emplace_back(f.off, e - f.off, f.reason);
++            lost += e - f.off;
++        }
++        for (const auto &l : raidz::rebuilt_labels(r, served)) {
++            if (l.off >= n)
++                continue;
++            const char *vs = verdict_str(l.verdict);
++            reb.emplace_back(l.off, std::min<uint64_t>(l.off + l.len, n) - l.off, vs ? vs : "unstated");
++        }
++        if (!out.served || lost < best_lost) {
++            out.served = true;
++            best_lost = lost;
++            out.data.assign(n, 0);
++            std::copy(r.data.begin(), r.data.begin() + long(std::min<uint64_t>(n, r.data.size())), out.data.begin());
++            out.gaps = std::move(gaps);
++            out.rebuilt = std::move(reb);
++            out.padding_pieces = used;
++            out.note = head("per_position(" + dv + (used ? ",padding_as_zero=" + std::to_string(used) : "") +
++                                "): " + (r.detail ? *r.detail : std::string()),
++                            300);
++        }
++    }
++    if (!out.served) {
++        std::string j;
++        for (const auto &w : why)
++            j += (j.empty() ? "" : "; ") + w;
++        out.note = ns + "read_row_tolerant raised on every DVA: " + head(j, 300);
++    }
++    return out;
++}
++
 +/* highest-txg uberblock over every ring of every placed member ("rb"); first seen on a tie */
 +std::map<uint64_t, Bytes> uberblocks(const ZfsRoles &z, const std::vector<std::shared_ptr<MemberSource>> &raws) {
 +    std::map<uint64_t, Bytes> by_txg;
@@ -59041,7 +59359,7 @@ index 0000000..13aabad
 +    static const std::set<std::string> KEYS{"walk",         "column_partial", "ditto_union", "orphans",   "block_map",
 +                                            "indirect_prefix", "e3b_counters", "block_reader", "e2_raidz", "walk_out",
 +                                            "dump_blkptrs", "probe",          "probe_out", "configuration",
-+                                            "elimination_check", "eof_known"};
++                                            "elimination_check", "eof_known", "per_position"};
 +    for (const auto &kv : req.opts)
 +        if (!KEYS.count(kv.first))
 +            throw Refusal("arguments", "unknown --opt key for the zfs walk: " + kv.first);
@@ -59067,6 +59385,9 @@ index 0000000..13aabad
 +               orphans = flag("orphans", true), block_map = flag("block_map", false);
 +    /* --eof-known (opts["eof_known"]): known zeros past EOF in the walk; without it the walk reads as before */
 +    const bool eof_known = req.opts.count("eof_known") > 0;
++    /* --opt per_position=1: per-position read of refused uncompressed L0 data blocks into the primary output;
++     * 0 / absent = the read without it, byte for byte */
++    const bool per_position = flag("per_position", false);
 +    const std::string prefix_opt = opt("indirect_prefix", "");
 +    if (!prefix_opt.empty() && prefix_opt != "lz4")
 +        throw Refusal("arguments", "--opt indirect_prefix= must be lz4, not " + prefix_opt);
@@ -59332,6 +59653,25 @@ index 0000000..13aabad
 +    const bool survpad = eof_known && !mirror && !e2 && !draid_rd && pass != 1;
 +    if (eof_known)
 +        m["eof_known"] = survpad;
++    /* per-position: RAID-Z survivor reads only (as survpad) */
++    const bool perpos = per_position && !mirror && !e2 && !draid_rd && pass != 1;
++    if (per_position)
++        m["per_position"] = perpos;
++    Json pp_tot = Json::object();
++    auto pp_count = [&](const PerPosResult &pp) {
++        inc(pp_tot, "blocks");
++        uint64_t g = 0, rb = 0;
++        for (const auto &x : pp.gaps)
++            g += std::get<1>(x);
++        for (const auto &x : pp.rebuilt)
++            rb += std::get<1>(x);
++        inc(pp_tot, "data_bytes", int64_t(pp.data.size() - g));
++        inc(pp_tot, "gap_bytes", int64_t(g));
++        inc(pp_tot, "rebuilt_bytes", int64_t(rb));
++        inc(pp_tot, "padding_pieces_as_zero", int64_t(pp.padding_pieces));
++        if (g == 0)
++            inc(pp_tot, "blocks_without_gap");
++    };
 +    PrefixCtx px;
 +    px.on = !prefix_opt.empty();
 +    PrefixCtx *pxp = px.on ? &px : nullptr;
@@ -59480,6 +59820,7 @@ index 0000000..13aabad
 +            std::vector<std::tuple<uint64_t, uint64_t, std::string>> fails;
 +            Json routes = Json::object();
 +            Json bps = Json::array();
++            Json pp_reb = Json::array(); /* rebuilt ranges (blob offset, length, verdict) */
 +            iter_l0_blkptrs(
 +                f.dn, *reader,
 +                [&](uint64_t blkid, const std::optional<BP> &bp, const std::string &reason) {
@@ -59514,6 +59855,30 @@ index 0000000..13aabad
 +                        if (!ep.note.empty())
 +                            r.reason += " [" + ep.note + "]";
 +                    }
++                    if (!r.ok && perpos) {
++                        PerPosResult pp = per_position_read(*reader, *bp, blkid, bs, sz.first);
++                        if (pp.served) {
++                            inc(routes, "per_position");
++                            pp_count(pp);
++                            const size_t n = size_t(std::min<uint64_t>(pp.data.size(), bs));
++                            std::copy(pp.data.begin(), pp.data.begin() + long(n), buf.begin() + long(blkid * bs));
++                            for (const auto &g : pp.gaps)
++                                fails.emplace_back(blkid * bs + std::get<0>(g), std::get<1>(g),
++                                                   "data: per_position: " + head(std::get<2>(g), 200));
++                            for (const auto &x : pp.rebuilt) {
++                                const uint64_t a = blkid * bs + std::get<0>(x);
++                                if (a >= size)
++                                    continue;
++                                Json e = Json::array();
++                                e.push_back(pos + a);
++                                e.push_back(std::min<uint64_t>(a + std::get<1>(x), size) - a);
++                                e.push_back(std::get<2>(x));
++                                pp_reb.push_back(e);
++                            }
++                            return;
++                        }
++                        r.reason += " [" + pp.note + "]";
++                    }
 +                    if (!r.ok) {
 +                        fails.emplace_back(blkid * bs, bs, "data: " + head(r.reason, 160));
 +                        inc(routes, "unrecovered");
@@ -59536,6 +59901,7 @@ index 0000000..13aabad
 +            const auto dig = raidz::sha256(buf.data(), buf.size());
 +            blob.insert(blob.end(), buf.begin(), buf.end());
 +            Json gaps = Json::array();
++            Json gap_reasons = Json::array(); /* the reason of each gap, in the order of `gaps` */
 +            for (const auto &x : fails) {
 +                const uint64_t a2 = std::get<0>(x), b2 = std::min(std::get<0>(x) + std::get<1>(x), size);
 +                if (b2 > a2) {
@@ -59543,6 +59909,7 @@ index 0000000..13aabad
 +                    g.push_back(pos + a2);
 +                    g.push_back(b2 - a2);
 +                    gaps.push_back(g);
++                    gap_reasons.push_back(head(std::get<2>(x), 240));
 +                }
 +            }
 +            Json rec = Json::object();
@@ -59558,6 +59925,10 @@ index 0000000..13aabad
 +            segs.push_back(seg);
 +            rec["segs"] = segs;
 +            rec["gaps"] = gaps;
++            if (perpos) {
++                rec["gap_reasons"] = gap_reasons;
++                rec["rebuilt"] = pp_reb;
++            }
 +            rec["bs"] = bs;
 +            rec["nl0"] = nb;
 +            rec["routes"] = routes;
@@ -59578,6 +59949,8 @@ index 0000000..13aabad
 +        m["n_files"] = uint64_t(ef.first.size());
 +        m["route_totals"] = totals;
 +        m["blob_bytes"] = pos;
++        if (perpos)
++            m["per_position_totals"] = pp_tot;
 +        finish_reader_meta();
 +        m["elapsed_s"] = round1(now_s() - t0);
 +        return fr;
@@ -59653,11 +60026,13 @@ index 0000000..13aabad
 +        bool have_cp = false;
 +        Json eof_ns = Json::array();
 +        std::optional<uint64_t> fsize;
-+        if (survpad) {
++        if (survpad || perpos) {
 +            auto fs = file_size_from_bonus(fdn);
 +            fsize = fs.first;
 +            rec["size_source"] = fs.second;
 +        }
++        /* per-position gaps (file offset, length, reason), rebuilt ranges (file offset, length, verdict), notes */
++        Json pp_gaps = Json::array(), pp_reb = Json::array(), pp_ns = Json::array();
 +        blob.resize(size_t(pos + nb * bs), 0);
 +        iter_l0_blkptrs(
 +            fdn, *reader,
@@ -59714,6 +60089,34 @@ index 0000000..13aabad
 +                        eof_ns.push_back(e);
 +                    }
 +                }
++                if (!res.ok && perpos) {
++                    PerPosResult pp = per_position_read(*reader, *bp, blkid, bs, fsize);
++                    if (pp.served) {
++                        inc(routes, "per_position");
++                        pp_count(pp);
++                        const size_t n = size_t(std::min<uint64_t>(pp.data.size(), bs));
++                        std::copy(pp.data.begin(), pp.data.begin() + long(n), blob.begin() + long(pos + blkid * bs));
++                        for (const auto &g : pp.gaps) {
++                            Json e = Json::array();
++                            e.push_back(blkid * bs + std::get<0>(g));
++                            e.push_back(std::get<1>(g));
++                            e.push_back("data: per_position: " + head(std::get<2>(g), 240));
++                            pp_gaps.push_back(e);
++                        }
++                        for (const auto &x : pp.rebuilt) {
++                            Json e = Json::array();
++                            e.push_back(blkid * bs + std::get<0>(x));
++                            e.push_back(std::get<1>(x));
++                            e.push_back(std::get<2>(x));
++                            pp_reb.push_back(e);
++                        }
++                        return;
++                    }
++                    Json e = Json::array();
++                    e.push_back(blkid);
++                    e.push_back(pp.note);
++                    pp_ns.push_back(e);
++                }
 +                if (!res.ok) {
 +                    fail("data: " + head(res.reason, 240));
 +                    inc(routes, "unrecovered");
@@ -59762,6 +60165,14 @@ index 0000000..13aabad
 +        rec["routes"] = routes;
 +        if (eof_ns.size())
 +            rec["eof_known_zero_not_served"] = eof_ns;
++        if (perpos) {
++            /* the file size from the dnode bonus (null if unparsed), so the output reads without the scorer */
++            rec["size"] = fsize ? Json(*fsize) : Json();
++            rec["gaps"] = pp_gaps;
++            rec["rebuilt"] = pp_reb;
++            if (pp_ns.size())
++                rec["per_position_not_served"] = pp_ns;
++        }
 +        if (block_map)
 +            rec["block_map"] = bmap;
 +        if (have_cp)
@@ -59782,6 +60193,8 @@ index 0000000..13aabad
 +    m["files"] = files;
 +    m["route_totals"] = totals;
 +    m["blob_bytes"] = pos;
++    if (perpos)
++        m["per_position_totals"] = pp_tot;
 +    finish_reader_meta();
 +    m["elapsed_s"] = round1(now_s() - t0);
 +    if (px.on) {
