@@ -62,6 +62,7 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -2106,6 +2107,109 @@ EofPadResult eof_padding_read(Reader &reader, const BP &bp, uint64_t blkid, uint
     return out;
 }
 
+/* The per-position read of an L0 FILE-DATA block the survivor read refused (--opt per_position=1). Only for an uncompressed block (psize == lsize, compression off) whose block
+ * pointer the walk reached through verified metadata (iter_l0_blkptrs: every dnode / indirect block above
+ * it passed its checksum); metadata blocks never come here and keep the whole-and-verified rule. Each
+ * sector position (refined to 512-byte pieces) is solved on its own by raidz::read_row_tolerant over the
+ * held members (absent members are absent children), as the unreadable-sector path does:
+ *   - every byte of a held data column is returned as read;
+ *   - a position with at most nparity unknown columns is rebuilt and returned, tagged rebuilt, each range
+ *     with the reader's verdict (raidz::rebuilt_labels): "block checksum verified" when every position
+ *     solves and the block checksum matches (a mismatch withholds the rebuild, as before), else "parity
+ *     cross-check agrees" where the position was cross-checked, else "unverifiable rebuild";
+ *   - at a position with more unknown columns the missing data columns are gaps, each with its reason;
+ *   - with the file size from the file's own dnode bonus, the 512-byte data pieces wholly at or past EOF
+ *     and the alignment padding past psize are taken as known zeros (the bound's known_past_eof),
+ *     without a checksum to confirm them.
+ * The best DVA (fewest gap bytes) is kept. The bytes go into the primary output. */
+struct PerPosResult {
+    bool served = false; /* read: data / gaps / rebuilt below */
+    Bytes data;          /* the block's first min(psize, bs) bytes, zero in the gaps */
+    std::vector<std::tuple<uint64_t, uint64_t, std::string>> gaps;    /* block-relative (off, len, reason) */
+    std::vector<std::tuple<uint64_t, uint64_t, std::string>> rebuilt; /* block-relative (off, len, verdict) */
+    uint64_t padding_pieces = 0; /* known pieces that did not read and were taken as zeros */
+    std::string note;
+};
+
+PerPosResult per_position_read(Reader &reader, const BP &bp, uint64_t blkid, uint64_t bs,
+                               const std::optional<uint64_t> &size) {
+    PerPosResult out;
+    const std::string ns = "per_position_not_served: ";
+    if (bp.embedded || bp.is_hole() || bp.dvas.empty()) {
+        out.note = ns + "not applicable (embedded, hole or no DVA)";
+        return out;
+    }
+    if (bp.psize != bp.lsize || bp.compress != ZIO_COMPRESS_OFF) {
+        out.note = ns + "compressed block (a column of compressed bytes is not file bytes)";
+        return out;
+    }
+    std::unique_ptr<Fl4Verifier> v;
+    if (bp.checksum == ZIO_CHECKSUM_FLETCHER_4 && bp.has_cksum)
+        v = std::make_unique<Fl4Verifier>(bp.cksum, bp.psize);
+    const raidz::Children base = reader.children();
+    const uint64_t off = blkid * bs, n = std::min<uint64_t>(bp.psize, bs);
+    uint64_t best_lost = 0;
+    std::vector<std::string> why;
+    for (size_t k = 0; k < bp.dvas.size(); k++) {
+        const std::string dv = "dva" + std::to_string(k);
+        const RaidzMap rm = columns(bp, bp.dvas[k], reader.ashift, reader.dcols, reader.nparity);
+        raidz::Children ch = base;
+        size_t used = 0;
+        if (size && *size >= off) {
+            /* every piece at or past min(EOF, psize) in the row's data, padding past psize included */
+            const uint64_t eof = std::min<uint64_t>(*size - off, bp.psize);
+            const raidz::KnownSectors known =
+                raidz::eof_known_sectors(rm, off, std::numeric_limits<uint64_t>::max() / 2, off + eof);
+            if (!known.empty()) {
+                used = raidz::known_unreadable(rm, base, known);
+                ch = raidz::known_zero_children(rm, base, known);
+            }
+        }
+        std::vector<std::pair<uint64_t, uint64_t>> served;
+        raidz::RowResult r;
+        try {
+            r = raidz::read_row_tolerant(rm, ch, uint64_t(1) << reader.ashift, v.get(), &served);
+        } catch (const std::exception &e) {
+            why.push_back(head(dv + ": " + e.what(), 200));
+            continue;
+        }
+        std::vector<std::tuple<uint64_t, uint64_t, std::string>> gaps, reb;
+        uint64_t lost = 0;
+        for (const auto &f : r.failures) {
+            if (f.off >= n)
+                continue;
+            const uint64_t e = std::min<uint64_t>(f.off + f.len, n);
+            gaps.emplace_back(f.off, e - f.off, f.reason);
+            lost += e - f.off;
+        }
+        for (const auto &l : raidz::rebuilt_labels(r, served)) {
+            if (l.off >= n)
+                continue;
+            const char *vs = verdict_str(l.verdict);
+            reb.emplace_back(l.off, std::min<uint64_t>(l.off + l.len, n) - l.off, vs ? vs : "unstated");
+        }
+        if (!out.served || lost < best_lost) {
+            out.served = true;
+            best_lost = lost;
+            out.data.assign(n, 0);
+            std::copy(r.data.begin(), r.data.begin() + long(std::min<uint64_t>(n, r.data.size())), out.data.begin());
+            out.gaps = std::move(gaps);
+            out.rebuilt = std::move(reb);
+            out.padding_pieces = used;
+            out.note = head("per_position(" + dv + (used ? ",padding_as_zero=" + std::to_string(used) : "") +
+                                "): " + (r.detail ? *r.detail : std::string()),
+                            300);
+        }
+    }
+    if (!out.served) {
+        std::string j;
+        for (const auto &w : why)
+            j += (j.empty() ? "" : "; ") + w;
+        out.note = ns + "read_row_tolerant raised on every DVA: " + head(j, 300);
+    }
+    return out;
+}
+
 /* highest-txg uberblock over every ring of every placed member ("rb"); first seen on a tie */
 std::map<uint64_t, Bytes> uberblocks(const ZfsRoles &z, const std::vector<std::shared_ptr<MemberSource>> &raws) {
     std::map<uint64_t, Bytes> by_txg;
@@ -2165,7 +2269,7 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
     static const std::set<std::string> KEYS{"walk",         "column_partial", "ditto_union", "orphans",   "block_map",
                                             "indirect_prefix", "e3b_counters", "block_reader", "e2_raidz", "walk_out",
                                             "dump_blkptrs", "probe",          "probe_out", "configuration",
-                                            "elimination_check", "eof_known"};
+                                            "elimination_check", "eof_known", "per_position"};
     for (const auto &kv : req.opts)
         if (!KEYS.count(kv.first))
             throw Refusal("arguments", "unknown --opt key for the zfs walk: " + kv.first);
@@ -2191,6 +2295,9 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                orphans = flag("orphans", true), block_map = flag("block_map", false);
     /* --eof-known (opts["eof_known"]): known zeros past EOF in the walk; without it the walk reads as before */
     const bool eof_known = req.opts.count("eof_known") > 0;
+    /* --opt per_position=1: per-position read of refused uncompressed L0 data blocks into the primary output;
+     * 0 / absent = the read without it, byte for byte */
+    const bool per_position = flag("per_position", false);
     const std::string prefix_opt = opt("indirect_prefix", "");
     if (!prefix_opt.empty() && prefix_opt != "lz4")
         throw Refusal("arguments", "--opt indirect_prefix= must be lz4, not " + prefix_opt);
@@ -2456,6 +2563,25 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
     const bool survpad = eof_known && !mirror && !e2 && !draid_rd && pass != 1;
     if (eof_known)
         m["eof_known"] = survpad;
+    /* per-position: RAID-Z survivor reads only (as survpad) */
+    const bool perpos = per_position && !mirror && !e2 && !draid_rd && pass != 1;
+    if (per_position)
+        m["per_position"] = perpos;
+    Json pp_tot = Json::object();
+    auto pp_count = [&](const PerPosResult &pp) {
+        inc(pp_tot, "blocks");
+        uint64_t g = 0, rb = 0;
+        for (const auto &x : pp.gaps)
+            g += std::get<1>(x);
+        for (const auto &x : pp.rebuilt)
+            rb += std::get<1>(x);
+        inc(pp_tot, "data_bytes", int64_t(pp.data.size() - g));
+        inc(pp_tot, "gap_bytes", int64_t(g));
+        inc(pp_tot, "rebuilt_bytes", int64_t(rb));
+        inc(pp_tot, "padding_pieces_as_zero", int64_t(pp.padding_pieces));
+        if (g == 0)
+            inc(pp_tot, "blocks_without_gap");
+    };
     PrefixCtx px;
     px.on = !prefix_opt.empty();
     PrefixCtx *pxp = px.on ? &px : nullptr;
@@ -2604,6 +2730,7 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
             std::vector<std::tuple<uint64_t, uint64_t, std::string>> fails;
             Json routes = Json::object();
             Json bps = Json::array();
+            Json pp_reb = Json::array(); /* rebuilt ranges (blob offset, length, verdict) */
             iter_l0_blkptrs(
                 f.dn, *reader,
                 [&](uint64_t blkid, const std::optional<BP> &bp, const std::string &reason) {
@@ -2638,6 +2765,30 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                         if (!ep.note.empty())
                             r.reason += " [" + ep.note + "]";
                     }
+                    if (!r.ok && perpos) {
+                        PerPosResult pp = per_position_read(*reader, *bp, blkid, bs, sz.first);
+                        if (pp.served) {
+                            inc(routes, "per_position");
+                            pp_count(pp);
+                            const size_t n = size_t(std::min<uint64_t>(pp.data.size(), bs));
+                            std::copy(pp.data.begin(), pp.data.begin() + long(n), buf.begin() + long(blkid * bs));
+                            for (const auto &g : pp.gaps)
+                                fails.emplace_back(blkid * bs + std::get<0>(g), std::get<1>(g),
+                                                   "data: per_position: " + head(std::get<2>(g), 200));
+                            for (const auto &x : pp.rebuilt) {
+                                const uint64_t a = blkid * bs + std::get<0>(x);
+                                if (a >= size)
+                                    continue;
+                                Json e = Json::array();
+                                e.push_back(pos + a);
+                                e.push_back(std::min<uint64_t>(a + std::get<1>(x), size) - a);
+                                e.push_back(std::get<2>(x));
+                                pp_reb.push_back(e);
+                            }
+                            return;
+                        }
+                        r.reason += " [" + pp.note + "]";
+                    }
                     if (!r.ok) {
                         fails.emplace_back(blkid * bs, bs, "data: " + head(r.reason, 160));
                         inc(routes, "unrecovered");
@@ -2660,6 +2811,7 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
             const auto dig = raidz::sha256(buf.data(), buf.size());
             blob.insert(blob.end(), buf.begin(), buf.end());
             Json gaps = Json::array();
+            Json gap_reasons = Json::array(); /* the reason of each gap, in the order of `gaps` */
             for (const auto &x : fails) {
                 const uint64_t a2 = std::get<0>(x), b2 = std::min(std::get<0>(x) + std::get<1>(x), size);
                 if (b2 > a2) {
@@ -2667,6 +2819,7 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                     g.push_back(pos + a2);
                     g.push_back(b2 - a2);
                     gaps.push_back(g);
+                    gap_reasons.push_back(head(std::get<2>(x), 240));
                 }
             }
             Json rec = Json::object();
@@ -2682,6 +2835,10 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
             segs.push_back(seg);
             rec["segs"] = segs;
             rec["gaps"] = gaps;
+            if (perpos) {
+                rec["gap_reasons"] = gap_reasons;
+                rec["rebuilt"] = pp_reb;
+            }
             rec["bs"] = bs;
             rec["nl0"] = nb;
             rec["routes"] = routes;
@@ -2702,6 +2859,8 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
         m["n_files"] = uint64_t(ef.first.size());
         m["route_totals"] = totals;
         m["blob_bytes"] = pos;
+        if (perpos)
+            m["per_position_totals"] = pp_tot;
         finish_reader_meta();
         m["elapsed_s"] = round1(now_s() - t0);
         return fr;
@@ -2777,11 +2936,13 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
         bool have_cp = false;
         Json eof_ns = Json::array();
         std::optional<uint64_t> fsize;
-        if (survpad) {
+        if (survpad || perpos) {
             auto fs = file_size_from_bonus(fdn);
             fsize = fs.first;
             rec["size_source"] = fs.second;
         }
+        /* per-position gaps (file offset, length, reason), rebuilt ranges (file offset, length, verdict), notes */
+        Json pp_gaps = Json::array(), pp_reb = Json::array(), pp_ns = Json::array();
         blob.resize(size_t(pos + nb * bs), 0);
         iter_l0_blkptrs(
             fdn, *reader,
@@ -2838,6 +2999,34 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
                         eof_ns.push_back(e);
                     }
                 }
+                if (!res.ok && perpos) {
+                    PerPosResult pp = per_position_read(*reader, *bp, blkid, bs, fsize);
+                    if (pp.served) {
+                        inc(routes, "per_position");
+                        pp_count(pp);
+                        const size_t n = size_t(std::min<uint64_t>(pp.data.size(), bs));
+                        std::copy(pp.data.begin(), pp.data.begin() + long(n), blob.begin() + long(pos + blkid * bs));
+                        for (const auto &g : pp.gaps) {
+                            Json e = Json::array();
+                            e.push_back(blkid * bs + std::get<0>(g));
+                            e.push_back(std::get<1>(g));
+                            e.push_back("data: per_position: " + head(std::get<2>(g), 240));
+                            pp_gaps.push_back(e);
+                        }
+                        for (const auto &x : pp.rebuilt) {
+                            Json e = Json::array();
+                            e.push_back(blkid * bs + std::get<0>(x));
+                            e.push_back(std::get<1>(x));
+                            e.push_back(std::get<2>(x));
+                            pp_reb.push_back(e);
+                        }
+                        return;
+                    }
+                    Json e = Json::array();
+                    e.push_back(blkid);
+                    e.push_back(pp.note);
+                    pp_ns.push_back(e);
+                }
                 if (!res.ok) {
                     fail("data: " + head(res.reason, 240));
                     inc(routes, "unrecovered");
@@ -2886,6 +3075,14 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
         rec["routes"] = routes;
         if (eof_ns.size())
             rec["eof_known_zero_not_served"] = eof_ns;
+        if (perpos) {
+            /* the file size from the dnode bonus (null if unparsed), so the output reads without the scorer */
+            rec["size"] = fsize ? Json(*fsize) : Json();
+            rec["gaps"] = pp_gaps;
+            rec["rebuilt"] = pp_reb;
+            if (pp_ns.size())
+                rec["per_position_not_served"] = pp_ns;
+        }
         if (block_map)
             rec["block_map"] = bmap;
         if (have_cp)
@@ -2906,6 +3103,8 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
     m["files"] = files;
     m["route_totals"] = totals;
     m["blob_bytes"] = pos;
+    if (perpos)
+        m["per_position_totals"] = pp_tot;
     finish_reader_meta();
     m["elapsed_s"] = round1(now_s() - t0);
     if (px.on) {
