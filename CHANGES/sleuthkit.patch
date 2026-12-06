@@ -5425,10 +5425,10 @@ index 0000000..855ac33
 +V_PRED(777, 2, 9702061931657977966ULL, "disk 0 missing from disk_map")
 diff --git a/test/raid/test_btrfs.cpp b/test/raid/test_btrfs.cpp
 new file mode 100644
-index 0000000..2bd22e1
+index 0000000..2a44db5
 --- /dev/null
 +++ b/test/raid/test_btrfs.cpp
-@@ -0,0 +1,1384 @@
+@@ -0,0 +1,1399 @@
 +/* btrfs backend unit tests.
 + *
 + * Part 1 (always run): synthetic chunk layouts built in memory for every profile (SINGLE, DUP,
@@ -6099,7 +6099,10 @@ index 0000000..2bd22e1
 +        CHECK(pr.failures.empty());
 +        CHECK(equal_logical(L, pr));
 +        REQUIRE(!pr.recovered.empty());
-+        for (auto &r : pr.recovered) CHECK(r.how == "stripe 0 missing; csum verified");
++        for (auto &r : pr.recovered) {
++            CHECK(r.how == "stripe 0 missing; csum verified");
++            CHECK(r.verdict == Verdict::BlockChecksumVerified);
++        }
 +        CHECK(v.calls == 2 * 16);
 +    }
 +    SECTION("stale parity: rebuild_csum_mismatch gap, rebuilt bytes zero, direct bytes kept") {
@@ -6133,10 +6136,16 @@ index 0000000..2bd22e1
 +        PartialRead pr = cs->read_partial(C0, 65536 * 4);
 +        CHECK(pr.failures.empty());
 +        REQUIRE(!pr.recovered.empty());
-+        for (auto &r : pr.recovered) CHECK(r.how == "stripe 2 missing; unverified: test says no checksum");
++        for (auto &r : pr.recovered) {
++            CHECK(r.how == "stripe 2 missing; unverified: test says no checksum");
++            CHECK(r.verdict == Verdict::UnverifiableRebuild);
++        }
 +        v.mode = 2;
 +        PartialRead q = cs->read_partial(C0, 65536 * 4);
-+        for (auto &r : q.recovered) CHECK(r.how == "stripe 2 missing; unverified: csum lookup failed (boom)");
++        for (auto &r : q.recovered) {
++            CHECK(r.how == "stripe 2 missing; unverified: csum lookup failed (boom)");
++            CHECK(r.verdict == Verdict::UnverifiableRebuild);
++        }
 +    }
 +    SECTION("part of the sector unrecoverable: unverified, no mismatch verdict") {
 +        Layout L = make_layout(BG_RAID5, 3);
@@ -6155,6 +6164,7 @@ index 0000000..2bd22e1
 +        CHECK(pr.recovered[0].off == C0);
 +        CHECK(pr.recovered[0].how ==
 +              "stripe read failed (I/O error: test bad sector), reconstructed; unverified: part of the sector is unrecoverable");
++        CHECK(pr.recovered[0].verdict == Verdict::UnverifiableRebuild);
 +    }
 +    SECTION("a sector straddling the request is fetched whole for the check") {
 +        Layout L = make_layout(BG_RAID5, 3);
@@ -6166,6 +6176,7 @@ index 0000000..2bd22e1
 +        CHECK(pr.failures.empty());
 +        REQUIRE(pr.recovered.size() == 1);
 +        CHECK(pr.recovered[0].how == "stripe 0 missing; csum verified");
++        CHECK(pr.recovered[0].verdict == Verdict::BlockChecksumVerified);
 +        CHECK(equal_logical(L, pr, 1000));
 +    }
 +}
@@ -6287,6 +6298,7 @@ index 0000000..2bd22e1
 +            for (auto &r : fr.pr.recovered) {
 +                CHECK(r.how.size() > 15);
 +                CHECK(r.how.substr(r.how.size() - 15) == "; csum verified");
++                CHECK(r.verdict == Verdict::BlockChecksumVerified);
 +            }
 +        }
 +    }
@@ -6645,7 +6657,10 @@ index 0000000..2bd22e1
 +        CHECK(pr.failures.empty());
 +        CHECK(pr.data == large_txt());
 +        REQUIRE(!pr.recovered.empty());
-+        for (auto &r : pr.recovered) CHECK(r.how == "stripe 1 missing; csum verified");
++        for (auto &r : pr.recovered) {
++            CHECK(r.how == "stripe 1 missing; csum verified");
++            CHECK(r.verdict == Verdict::BlockChecksumVerified);
++        }
 +    }
 +    {
 +        /* unreadable member bytes with no redundancy left: Gaps (the old read() returned zeros) */
@@ -6815,10 +6830,10 @@ index 0000000..2bd22e1
 +}
 diff --git a/test/raid/test_core.cpp b/test/raid/test_core.cpp
 new file mode 100644
-index 0000000..396e32e
+index 0000000..7e1e2e2
 --- /dev/null
 +++ b/test/raid/test_core.cpp
-@@ -0,0 +1,871 @@
+@@ -0,0 +1,931 @@
 +/* contract core / mapfile / GF / JSON unit tests.
 + *
 + * Temporary files go to $RAID_TEST_TMPDIR (default: the current directory), never /tmp.
@@ -6826,6 +6841,7 @@ index 0000000..396e32e
 + * tests, case for case.
 + */
 +#include "catch.hpp"
++#include "tsk/raid/backend.hpp"
 +#include "tsk/raid/gf256.hpp"
 +#include "tsk/raid/json.hpp"
 +#include "tsk/raid/mapfile.hpp"
@@ -6838,6 +6854,7 @@ index 0000000..396e32e
 +#include <cstring>
 +#include <fstream>
 +#include <unistd.h>
++#include <utility>
 +
 +using namespace tsk_raid;
 +
@@ -6905,20 +6922,70 @@ index 0000000..396e32e
 +TEST_CASE("verdict strings are the contract's explicit verdicts", "[core]") {
 +    CHECK(std::string(verdict_str(Verdict::BlockChecksumVerified)) == "block checksum verified");
 +    CHECK(std::string(verdict_str(Verdict::ParityCrossCheckAgrees)) == "parity cross-check agrees");
-+    CHECK(std::string(verdict_str(Verdict::SingleReconstruction)) == "single reconstruction");
-+    CHECK(verdict_str(Verdict::Unstated) == nullptr);
++    CHECK(std::string(verdict_str(Verdict::UnverifiableRebuild)) == "unverifiable rebuild");
++    CHECK(std::string(verdict_str(Verdict::UnverifiedCopy)) == "unverified copy");
++    for (Verdict v : {Verdict::BlockChecksumVerified, Verdict::ParityCrossCheckAgrees, Verdict::UnverifiableRebuild,
++                      Verdict::UnverifiedCopy})
++        CHECK(verdict_str(v) != nullptr);
 +}
 +
-+TEST_CASE("PartialRead verdict and byte counts", "[core]") {
++TEST_CASE("the recovered list of the output contract always carries a verdict string", "[core]") {
++    std::vector<Rebuilt> rb{{0, 10, Verdict::BlockChecksumVerified, "a"},
++                            {10, 10, Verdict::ParityCrossCheckAgrees, "a"},
++                            {20, 10, Verdict::UnverifiableRebuild, "a"},
++                            {30, 10, Verdict::UnverifiedCopy, "a"}};
++    const Json j = recovered_to_json(rb);
++    REQUIRE(j.size() == 4);
++    const char *want[] = {"block checksum verified", "parity cross-check agrees", "unverifiable rebuild", "unverified copy"};
++    for (size_t i = 0; i < 4; i++) {
++        REQUIRE(j[i].size() == 4);
++        CHECK(j[i][2].type() == Json::Type::String);
++        CHECK(j[i][2].as_string() == want[i]);
++        CHECK(j[i][3].as_string() == "a");
++    }
++}
++
++TEST_CASE("PartialRead outcome and byte counts", "[core]") {
 +    PartialRead pr;
-+    CHECK(std::string(pr.verdict()) == "normal");
-+    pr.recovered.push_back(Rebuilt{0, 10, Verdict::Unstated, "x"});
-+    CHECK(std::string(pr.verdict()) == "recovered");
++    CHECK(std::string(pr.outcome()) == "normal");
++    pr.recovered.push_back(Rebuilt{0, 10, Verdict::UnverifiableRebuild, "x"});
++    CHECK(std::string(pr.outcome()) == "recovered");
 +    pr.failures.push_back(Gap{20, 5, "y"});
 +    pr.failures.push_back(Gap{40, 7, "y"});
-+    CHECK(std::string(pr.verdict()) == "partial");
++    CHECK(std::string(pr.outcome()) == "partial");
 +    CHECK(pr.failed_bytes() == 12);
 +    CHECK(pr.recovered_bytes() == 10);
++}
++
++/* the deprecated verdict() of the whole read still answers, with the outcome's value */
++#if defined(__GNUC__) || defined(__clang__)
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
++#endif
++TEST_CASE("PartialRead::verdict() is a deprecated alias of outcome()", "[core]") {
++    PartialRead pr;
++    CHECK(std::string(pr.verdict()) == std::string(pr.outcome()));
++    pr.recovered.push_back(Rebuilt{0, 10, Verdict::UnverifiableRebuild, "x"});
++    CHECK(std::string(pr.verdict()) == "recovered");
++    pr.failures.push_back(Gap{20, 5, "y"});
++    CHECK(std::string(pr.verdict()) == "partial");
++    CHECK(std::string(pr.verdict()) == std::string(pr.outcome()));
++    /* the per-range verdict of a Rebuilt is a different thing and is unchanged */
++    CHECK(std::string(verdict_str(pr.recovered[0].verdict)) == "unverifiable rebuild");
++}
++#if defined(__GNUC__) || defined(__clang__)
++#pragma GCC diagnostic pop
++#endif
++
++TEST_CASE("set_read_outcome writes outcome and the deprecated verdict duplicate", "[core]") {
++    for (const char *want : {"normal", "recovered", "partial"}) {
++        Json o = Json::object();
++        set_read_outcome(o, want);
++        REQUIRE(o.has("outcome"));
++        REQUIRE(o.has("verdict"));
++        CHECK(o.at("outcome").as_string() == want);
++        CHECK(o.at("verdict").as_string() == o.at("outcome").as_string());
++    }
 +}
 +
 +TEST_CASE("merge(Gap) merges touching and overlapping ranges", "[core]") {
@@ -6949,13 +7016,21 @@ index 0000000..396e32e
 +}
 +
 +TEST_CASE("merge(Rebuilt) merges only equal verdict and how", "[core]") {
-+    auto m = merge({Rebuilt{0, 10, Verdict::Unstated, "P"}, Rebuilt{10, 10, Verdict::Unstated, "P"},
-+                    Rebuilt{20, 10, Verdict::Unstated, "Q"}, Rebuilt{30, 10, Verdict::BlockChecksumVerified, "Q"},
++    auto m = merge({Rebuilt{0, 10, Verdict::UnverifiableRebuild, "P"}, Rebuilt{10, 10, Verdict::UnverifiableRebuild, "P"},
++                    Rebuilt{20, 10, Verdict::UnverifiableRebuild, "Q"}, Rebuilt{30, 10, Verdict::BlockChecksumVerified, "Q"},
 +                    Rebuilt{35, 10, Verdict::BlockChecksumVerified, "Q"}});
 +    REQUIRE(m.size() == 3);
 +    CHECK((m[0].off == 0 && m[0].len == 20 && m[0].how == "P"));
-+    CHECK((m[1].off == 20 && m[1].len == 10 && m[1].how == "Q" && m[1].verdict == Verdict::Unstated));
++    CHECK((m[1].off == 20 && m[1].len == 10 && m[1].how == "Q" && m[1].verdict == Verdict::UnverifiableRebuild));
 +    CHECK((m[2].off == 30 && m[2].len == 15 && m[2].verdict == Verdict::BlockChecksumVerified));
++
++    /* the same detail with different verdicts never merges, whatever the order or the adjacency */
++    auto d = merge({Rebuilt{0, 10, Verdict::UnverifiableRebuild, "same"}, Rebuilt{10, 10, Verdict::UnverifiedCopy, "same"},
++                    Rebuilt{20, 10, Verdict::ParityCrossCheckAgrees, "same"},
++                    Rebuilt{30, 10, Verdict::BlockChecksumVerified, "same"}});
++    REQUIRE(d.size() == 4);
++    CHECK((d[0].verdict == Verdict::UnverifiableRebuild && d[1].verdict == Verdict::UnverifiedCopy &&
++           d[2].verdict == Verdict::ParityCrossCheckAgrees && d[3].verdict == Verdict::BlockChecksumVerified));
 +}
 +
 +TEST_CASE("merge_any is the final merge of a file's ranges", "[core]") {
@@ -6977,7 +7052,7 @@ index 0000000..396e32e
 +    std::vector<Gap> g{{1000, 5, "x"}};
 +    rebase(g, 1000, 7);
 +    CHECK(g[0].off == 7);
-+    std::vector<Rebuilt> rb{{2000, 5, Verdict::Unstated, "h"}};
++    std::vector<Rebuilt> rb{{2000, 5, Verdict::UnverifiableRebuild, "h"}};
 +    rebase(rb, 2000, 0);
 +    CHECK(rb[0].off == 0);
 +
@@ -6986,14 +7061,14 @@ index 0000000..396e32e
 +    PartialRead src;
 +    src.data = {1, 2, 3};
 +    src.failures.push_back(Gap{501, 1, "f"});
-+    src.recovered.push_back(Rebuilt{500, 1, Verdict::SingleReconstruction, "r"});
++    src.recovered.push_back(Rebuilt{500, 1, Verdict::UnverifiableRebuild, "r"});
 +    splice(dst, 4, src, 500, 104); /* src absolute 500 -> dst absolute 104 (dst_pos 4 of base 100) */
 +    CHECK(dst.data == std::vector<uint8_t>({0xEE, 0xEE, 0xEE, 0xEE, 1, 2, 3, 0xEE, 0xEE, 0xEE}));
 +    REQUIRE(dst.failures.size() == 1);
 +    CHECK(dst.failures[0].off == 105);
 +    REQUIRE(dst.recovered.size() == 1);
 +    CHECK(dst.recovered[0].off == 104);
-+    CHECK(dst.recovered[0].verdict == Verdict::SingleReconstruction);
++    CHECK(dst.recovered[0].verdict == Verdict::UnverifiableRebuild);
 +}
 +
 +TEST_CASE("BufferSource: data, and the tail past size is a Gap", "[core]") {
@@ -7025,7 +7100,7 @@ index 0000000..396e32e
 +            pr.failures.push_back(Gap{s, e - s, "inner"});
 +            std::memset(pr.data.data() + (s - off), 0, e - s);
 +        }
-+        pr.recovered.push_back(Rebuilt{off, 1, Verdict::Unstated, "first byte"});
++        pr.recovered.push_back(Rebuilt{off, 1, Verdict::UnverifiableRebuild, "first byte"});
 +        return pr;
 +    }
 +
@@ -7596,9 +7671,9 @@ index 0000000..396e32e
 +    /* a read touching it fails and is recorded as [pos, n, first reason] */
 +    CHECK(tsk_img_read(ii, 65536, out, 4096) == -1);
 +    REQUIRE(mf.size() == 1);
-+    CHECK(mf[0][0].as_uint() == 65536);
-+    CHECK(mf[0][1].as_uint() == 4096);
-+    CHECK(mf[0][2].as_string() == "mapfile: '-' bad-sector at member offset 66048");
++    CHECK(std::as_const(mf)[0][0].as_uint() == uint64_t{65536});
++    CHECK(std::as_const(mf)[0][1].as_uint() == uint64_t{4096});
++    CHECK(std::as_const(mf)[0][2].as_string() == "mapfile: '-' bad-sector at member offset 66048");
 +    CHECK(std::string(tsk_error_get()).find("unrecoverable") != std::string::npos);
 +    /* clipped at the image end */
 +    CHECK(tsk_img_read(ii, buf.size() - 100, out, 4096) == 100);
@@ -7679,9 +7754,9 @@ index 0000000..396e32e
 +    using tsk_raid::Json;
 +    const uint64_t big = 18446744073709551557ULL; /* > 2^63, not representable as double */
 +    Json j = Json::parse("[18446744073709551557, 9223372036854775807, -9223372036854775808, 18446744073709551616]");
-+    REQUIRE(j[0].type() == Json::Type::Int);
-+    REQUIRE(j[0].as_uint() == big);
-+    REQUIRE_THROWS(j[0].as_int());
++    REQUIRE(std::as_const(j)[0].type() == Json::Type::Int);
++    REQUIRE(std::as_const(j)[0].as_uint() == big);
++    REQUIRE_THROWS(std::as_const(j)[0].as_int());
 +    REQUIRE(j[1].as_int() == INT64_MAX);
 +    REQUIRE(j[2].as_int() == INT64_MIN);
 +    REQUIRE(j[3].type() == Json::Type::Double); /* 2^64: beyond uint64, as before */
@@ -7692,10 +7767,10 @@ index 0000000..396e32e
 +}
 diff --git a/test/raid/test_ddf.cpp b/test/raid/test_ddf.cpp
 new file mode 100644
-index 0000000..9b91440
+index 0000000..9404506
 --- /dev/null
 +++ b/test/raid/test_ddf.cpp
-@@ -0,0 +1,827 @@
+@@ -0,0 +1,829 @@
 +/* ddf backend unit tests.
 + *
 + * Synthetic DDF members built in memory (every structure written at its SNIA DDF offset,
@@ -8041,7 +8116,8 @@ index 0000000..9b91440
 +    std::vector<SourcePtr> v;
 +    for (uint32_t r : {0x11u, 0x22u, 0x33u})
 +        v.push_back(std::make_shared<MemSrc>(ddf_member(guid('A'), r, pdrs, {{guid('V'), 0, "x"}}, {c})));
-+    const VirtualDisk &vd = ddf::parse(v, {"a", "b", "c"}).at(0).virtual_disks.at(0).vd;
++    auto cfgs = ddf::parse(v, {"a", "b", "c"});
++    const VirtualDisk &vd = cfgs.at(0).virtual_disks.at(0).vd;
 +    CHECK(vd.layout == int(Layout::LEFT_ASYMMETRIC));
 +    CHECK(vd.disk_map.at(0).offset == 7);
 +    CHECK(vd.disk_map.at(2).offset == 4096);
@@ -8056,7 +8132,8 @@ index 0000000..9b91440
 +    std::vector<SourcePtr> v;
 +    for (uint32_t r : {0x11u, 0x33u})
 +        v.push_back(std::make_shared<MemSrc>(ddf_member(guid('A'), r, pdrs, {{guid('V'), 0, "x"}}, {c})));
-+    const VirtualDisk &vd = ddf::parse(v, {"a", "c"}).at(0).virtual_disks.at(0).vd;
++    auto cfgs = ddf::parse(v, {"a", "c"});
++    const VirtualDisk &vd = cfgs.at(0).virtual_disks.at(0).vd;
 +    REQUIRE(vd.disk_map.size() == 2);
 +    CHECK(vd.disk_map.at(0).name == "a");
 +    CHECK(vd.disk_map.at(1).name == "c"); /* sec*count + i, i counts only non-FF entries */
@@ -13570,10 +13647,10 @@ index 0000000..4dff45c
 +}
 diff --git a/test/raid/test_raidstreams.cpp b/test/raid/test_raidstreams.cpp
 new file mode 100644
-index 0000000..4b9deae
+index 0000000..1ec0739
 --- /dev/null
 +++ b/test/raid/test_raidstreams.cpp
-@@ -0,0 +1,713 @@
+@@ -0,0 +1,862 @@
 +/* Block-RAID stream unit tests ([raidstreams]).
 + *
 + * Reference vectors: raidstreams_vectors.inc, generated by gen_raidstreams_vectors.py with our
@@ -13816,6 +13893,32 @@ index 0000000..4b9deae
 +    return s;
 +}
 +
++/* the verdict a recovered range must carry, from the stream kind and the detail it states */
++Verdict expected_verdict(const std::string &kind, const std::string &how) {
++    if (kind == "raid10")
++        return Verdict::UnverifiedCopy;
++    if (how.find("P and Q rebuilds agree") != std::string::npos)
++        return Verdict::ParityCrossCheckAgrees;
++    return Verdict::UnverifiableRebuild;
++}
++
++bool is_contract_verdict(const std::string &v) {
++    return v == "block checksum verified" || v == "parity cross-check agrees" || v == "unverifiable rebuild" ||
++           v == "unverified copy";
++}
++
++/* every entry of the output contract's recovered list carries a string from the closed set */
++void check_recovered_json(const std::vector<Rebuilt> &recovered) {
++    const Json rec = recovered_to_json(recovered);
++    REQUIRE(rec.type() == Json::Type::Array);
++    for (size_t i = 0; i < rec.size(); i++) {
++        const Json &e = rec[i];
++        REQUIRE(e.size() == 4);
++        REQUIRE(e[2].type() == Json::Type::String);
++        CHECK(is_contract_verdict(e[2].as_string()));
++    }
++}
++
 +std::string tmpdir() {
 +    const char *e = std::getenv("RAID_TEST_TMPDIR");
 +    std::string d = e && *e ? e : "raid_test_tmp";
@@ -13866,6 +13969,9 @@ index 0000000..4b9deae
 +            CHECK(fnv64(canon_r(pr.recovered)) == r.r);
 +            CHECK((pr.failures.empty() ? std::string() : pr.failures[0].reason) == r.f0);
 +            CHECK((pr.recovered.empty() ? std::string() : pr.recovered[0].how) == r.r0);
++            for (const auto &rb : pr.recovered)
++                CHECK(rb.verdict == expected_verdict(c.kind, rb.how));
++            check_recovered_json(pr.recovered);
 +            n_reads++;
 +        }
 +        for (const auto &p : preds) {
@@ -13911,10 +14017,13 @@ index 0000000..4b9deae
 +        if (!split_u64(c.missing, ',').empty() && !got.recovered.empty()) {
 +            /* RAID6 with one member lost still has P and Q for the one unknown: cross-checked */
 +            const std::string &how = got.recovered[0].how;
-+            if (c.level == 6 && split_u64(c.missing, ',').size() == 1 && c.layout != 17)
++            const bool cross = c.level == 6 && split_u64(c.missing, ',').size() == 1 && c.layout != 17;
++            if (cross)
 +                CHECK(how.find("P and Q rebuilds agree") != std::string::npos);
 +            else
 +                CHECK(how.find("; unverified: ") != std::string::npos);
++            for (const auto &rb : got.recovered)
++                CHECK(rb.verdict == (cross ? Verdict::ParityCrossCheckAgrees : Verdict::UnverifiableRebuild));
 +        }
 +        checked++;
 +    }
@@ -14287,12 +14396,129 @@ index 0000000..4b9deae
 +    CHECK(pr.failures.empty());
 +    CHECK(std::equal(pr.data.begin(), pr.data.end(), m.begin() + 4096));
 +}
++
++/* ---- every recovered range states a verdict from the closed set ------------------------------ */
++
++namespace {
++
++PartialRead read_all(const VCase &c) {
++    Built b = build(c);
++    auto s = open_stream(b.vd);
++    PartialRead pr = s->read_partial(0, static_cast<size_t>(s->size()));
++    REQUIRE(pr.failures.empty());
++    REQUIRE(!pr.recovered.empty());
++    return pr;
++}
++
++} // namespace
++
++TEST_CASE("verdict: md RAID5 with one member missing is an unverifiable rebuild in every range", "[raidstreams][verdict]") {
++    for (int layout : {0, 1, 2, 3}) {
++        for (const char *missing : {"0", "1", "2"}) {
++            INFO("layout " << layout << " missing " << missing);
++            VCase c{0, "raid456", 5, layout, 16384, 3, "102400,102400,102400", 4096, 2, missing, "", 0, 1, ""};
++            PartialRead pr = read_all(c);
++            for (const auto &rb : pr.recovered) {
++                CHECK(rb.verdict == Verdict::UnverifiableRebuild);
++                CHECK(rb.how.find("unverified: single parity, a stale P cannot be detected") != std::string::npos);
++            }
++            check_recovered_json(pr.recovered);
++            const Json rec = recovered_to_json(pr.recovered);
++            for (size_t i = 0; i < rec.size(); i++)
++                CHECK(rec[i][2].as_string() == "unverifiable rebuild");
++        }
++    }
++}
++
++TEST_CASE("verdict: md RAID4 with the data member missing is an unverifiable rebuild", "[raidstreams][verdict]") {
++    VCase c{0, "raid456", 4, 0, 16384, 3, "102400,102400,102400", 4096, 14, "0", "", 0, 1, ""};
++    PartialRead pr = read_all(c);
++    for (const auto &rb : pr.recovered)
++        CHECK(rb.verdict == Verdict::UnverifiableRebuild);
++}
++
++TEST_CASE("verdict: RAID6 with one member missing agrees between P and Q; with two missing it is unverifiable",
++          "[raidstreams][verdict]") {
++    for (const char *missing : {"0", "1", "2", "3"}) {
++        INFO("one missing: " << missing);
++        VCase c{0, "raid456", 6, 0, 16384, 4, "102400,102400,102400,102400", 4096, 15, missing, "", 0, 1, ""};
++        PartialRead pr = read_all(c);
++        for (const auto &rb : pr.recovered) {
++            CHECK(rb.verdict == Verdict::ParityCrossCheckAgrees);
++            CHECK(rb.how.find("P and Q rebuilds agree") != std::string::npos);
++        }
++        check_recovered_json(pr.recovered);
++    }
++    for (const char *missing : {"0,1", "1,2", "2,3", "0,3"}) {
++        INFO("two missing: " << missing);
++        VCase c{0, "raid456", 6, 0, 16384, 4, "102400,102400,102400,102400", 4096, 15, missing, "", 0, 1, ""};
++        PartialRead pr = read_all(c);
++        for (const auto &rb : pr.recovered) {
++            CHECK(rb.verdict == Verdict::UnverifiableRebuild);
++            CHECK(rb.how.find("unverified: a second member is unavailable here") != std::string::npos);
++        }
++        check_recovered_json(pr.recovered);
++    }
++}
++
++TEST_CASE("verdict: a RAID1 or RAID10 member served from its mirror is an unverified copy", "[raidstreams][verdict]") {
++    /* RAID1: the primary device is unreadable in one place */
++    std::vector<uint8_t> m = member_bytes(3, 0, 70000);
++    VirtualDisk r1;
++    r1.name = "r1";
++    r1.uuid = "u1";
++    r1.level = Level::RAID1;
++    r1.num_disks = 2;
++    r1.size = 65536;
++    r1.disk_map[0] = DiskSlot{4096, std::make_shared<FlakyBuffer>(m, std::vector<std::pair<uint64_t, uint64_t>>{{4096 + 100, 4096 + 200}}), 65536, "a"};
++    r1.disk_map[1] = DiskSlot{4096, std::make_shared<FlakyBuffer>(m, std::vector<std::pair<uint64_t, uint64_t>>{}), 65536, "b"};
++    PartialRead p1 = open_stream(r1)->read_partial(0, 65536);
++    REQUIRE(!p1.recovered.empty());
++    for (const auto &rb : p1.recovered)
++        CHECK(rb.verdict == Verdict::UnverifiedCopy);
++    check_recovered_json(p1.recovered);
++
++    /* RAID1 with one member missing altogether */
++    VirtualDisk r1m = r1;
++    r1m.disk_map.erase(0);
++    PartialRead p1m = open_stream(r1m)->read_partial(0, 65536);
++    CHECK(p1m.failures.empty());
++    REQUIRE(!p1m.recovered.empty());
++    for (const auto &rb : p1m.recovered)
++        CHECK(rb.verdict == Verdict::UnverifiedCopy);
++
++    /* RAID10 (near 2): a member missing, and a sector-level fallback */
++    const uint64_t chunk = 65536, msz = 4 * chunk;
++    std::vector<uint8_t> m10 = member_bytes(12, 0, msz);
++    VirtualDisk r10;
++    r10.name = "r10";
++    r10.uuid = "u10";
++    r10.level = Level::RAID10;
++    r10.layout = (1 << 8) | 2;
++    r10.num_disks = 2;
++    r10.stripe_size = chunk;
++    r10.size = msz;
++    r10.disk_map[1] = DiskSlot{0, std::make_shared<FlakyBuffer>(m10, std::vector<std::pair<uint64_t, uint64_t>>{}), msz, "b"};
++    PartialRead p10 = open_stream(r10)->read_partial(0, size_t(msz));
++    CHECK(p10.failures.empty());
++    REQUIRE(!p10.recovered.empty());
++    for (const auto &rb : p10.recovered)
++        CHECK(rb.verdict == Verdict::UnverifiedCopy);
++    check_recovered_json(p10.recovered);
++
++    VirtualDisk r10b = r10;
++    r10b.disk_map[0] = DiskSlot{0, std::make_shared<FlakyBuffer>(m10, std::vector<std::pair<uint64_t, uint64_t>>{{4096, 8192}}), msz, "a"};
++    PartialRead p10b = open_stream(r10b)->read_partial(0, size_t(chunk));
++    REQUIRE(!p10b.recovered.empty());
++    for (const auto &rb : p10b.recovered)
++        CHECK(rb.verdict == Verdict::UnverifiedCopy);
++}
 diff --git a/test/raid/test_snapraid.cpp b/test/raid/test_snapraid.cpp
 new file mode 100644
-index 0000000..793973b
+index 0000000..5b4f458
 --- /dev/null
 +++ b/test/raid/test_snapraid.cpp
-@@ -0,0 +1,1145 @@
+@@ -0,0 +1,1171 @@
 +/* snapraid backend unit tests.
 + *
 + * Covers: the spooky2 vectors SnapRAID wrote into the corpus's
@@ -14828,7 +15054,7 @@ index 0000000..793973b
 +    auto S = build(files, {"d0", "d1", "d2"}, {}, {}, 'k', /*with_parity=*/false);
 +    for (const auto &d : files) {
 +        auto res = S->arr->recover_file_partial(d.first, d.second.path, Mode::WithinLimit);
-+        CHECK(res.verdict() == "normal");
++        CHECK(res.outcome() == "normal");
 +        CHECK(res.data == d.second.data);
 +        REQUIRE(res.recovered.size() == 1);
 +        CHECK(res.recovered[0].source == "direct");
@@ -14845,7 +15071,7 @@ index 0000000..793973b
 +            auto S = build(files, present);
 +            auto res = S->arr->recover_file_partial(missing, files[missing].path, m);
 +            CHECK(res.failures.empty());
-+            CHECK(res.verdict() == "recovered");
++            CHECK(res.outcome() == "recovered");
 +            CHECK(res.data == files[missing].data);
 +            REQUIRE(res.recovered.size() == 1);
 +            CHECK(res.recovered[0].source == "reconstructed");
@@ -14880,7 +15106,7 @@ index 0000000..793973b
 +            const auto &truth = files[tg.first].data;
 +            auto res = S->arr->recover_file_partial(tg.first, files[tg.first].path, Mode::PastLimit);
 +            REQUIRE(res.data.size() == truth.size());
-+            CHECK(res.verdict() == "partial");
++            CHECK(res.outcome() == "partial");
 +            if (!tg.second) {
 +                CHECK(res.recovered.empty());
 +                REQUIRE(res.failures.size() == 1);
@@ -14930,7 +15156,7 @@ index 0000000..793973b
 +                if (present.count(d.first))
 +                    continue;
 +                auto res = S->arr->recover_file_partial(d.first, d.second.path, m);
-+                CHECK(res.verdict() == "partial");
++                CHECK(res.outcome() == "partial");
 +                CHECK(res.recovered.empty());
 +                REQUIRE(res.failures.size() == 1);
 +                CHECK(res.failures[0].start == 0);
@@ -15285,7 +15511,7 @@ index 0000000..793973b
 +    auto res = F->arr->recover_file_partial("d0", "a.bin", Mode::PastLimit, 8);
 +    CHECK(res.failures.empty());
 +    CHECK(res.data == F->files["d0"].data);
-+    CHECK(res.verdict() == "recovered");
++    CHECK(res.outcome() == "recovered");
 +}
 +
 +TEST_CASE("snapraid: two unknowns at one sector lose exactly that sector", "[snapraid][per_sector]") {
@@ -15345,6 +15571,32 @@ index 0000000..793973b
 +    CHECK(r.stats.at("snapraid_content_read_errors")[0][1].as_string().find(
 +              "/.snapraid.content: img0: /.snapraid.content has unreadable bytes at file offset 4096") == 0);
 +}
++
++/* the read-level result: outcome() is the value, verdict() only a deprecated alias (and not a per-block verdict) */
++#if defined(__GNUC__) || defined(__clang__)
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
++#endif
++TEST_CASE("snapraid: PartialRecovery outcome() and the deprecated verdict() alias", "[snapraid][outcome]") {
++    PartialRecovery res;
++    CHECK(res.outcome() == "normal");
++    CHECK(res.verdict() == res.outcome());
++    RecoveredBlock direct{};
++    direct.source = "direct";
++    res.recovered.push_back(direct);
++    CHECK(res.outcome() == "normal");
++    RecoveredBlock rebuilt{};
++    rebuilt.source = "reconstructed";
++    res.recovered.push_back(rebuilt);
++    CHECK(res.outcome() == "recovered");
++    CHECK(res.verdict() == "recovered");
++    res.failures.push_back(UnrecoverableBlock{});
++    CHECK(res.outcome() == "partial");
++    CHECK(res.verdict() == "partial");
++}
++#if defined(__GNUC__) || defined(__clang__)
++#pragma GCC diagnostic pop
++#endif
 +
 +/* ---- no content file -> the surviving data disks' own files ---------------------------------- */
 +
@@ -15440,10 +15692,10 @@ index 0000000..793973b
 +}
 diff --git a/test/raid/test_zfs.cpp b/test/raid/test_zfs.cpp
 new file mode 100644
-index 0000000..28b4d3f
+index 0000000..7805ca0
 --- /dev/null
 +++ b/test/raid/test_zfs.cpp
-@@ -0,0 +1,1810 @@
+@@ -0,0 +1,1816 @@
 +/* zfs backend unit tests (RAID-Z). Tag [zfs].
 + *
 + * 1. row map / asize vectors and error texts (vectors from the Dissect extension, a cross-check);
@@ -16161,6 +16413,12 @@ index 0000000..28b4d3f
 +                        "given; every rebuilt sector cross-checked between parities, all agree");
 +    for (const auto &l : rebuilt_labels(r4, {}))
 +        CHECK(l.verdict == Verdict::ParityCrossCheckAgrees);
++    /* the whole-row verdict follows the same evidence */
++    CHECK(row_verdict(r1) == Verdict::BlockChecksumVerified);
++    CHECK(row_verdict(r3) == Verdict::UnverifiableRebuild);
++    CHECK(row_verdict(r4) == Verdict::ParityCrossCheckAgrees);
++    for (const auto &l : rebuilt_labels(r3, {}))
++        CHECK(l.verdict == Verdict::UnverifiableRebuild);
 +}
 +
 +namespace {
@@ -18995,10 +19253,10 @@ index 0000000..f1a6c35
 +}
 diff --git a/tools/raidtools/tsk_raidread.cpp b/tools/raidtools/tsk_raidread.cpp
 new file mode 100644
-index 0000000..21220fd
+index 0000000..1aa7355
 --- /dev/null
 +++ b/tools/raidtools/tsk_raidread.cpp
-@@ -0,0 +1,570 @@
+@@ -0,0 +1,569 @@
 +/*
 + * tsk_raidread - the TSK RAID reader CLI.
 + *
@@ -19015,6 +19273,15 @@ index 0000000..21220fd
 + * Exit codes: 0 ok; 3 refusal (NotImplemented / Refusal; in volume mode any failure to open
 + * the volume, as the volume reader records it) with meta {"refused": true, "refusal_stage", "error"};
 + * 2 usage; 1 any other error (stderr "[tsk_raidread] FAILED: <type>: <message>", no meta).
++ *
++ * Every entry of the meta's "recovered" list is [offset, length, verdict, how]; the verdict is always
++ * a string, one of "block checksum verified", "parity cross-check agrees", "unverifiable rebuild",
++ * "unverified copy" (see tsk/raid/partial.hpp), never null.
++ *
++ * Where a meta object carries the read-level result of a whole read (the dRAID file-mode meta, each
++ * SnapRAID per-file entry), the value "normal" | "recovered" | "partial" is under "outcome". That is the
++ * preferred key; "verdict" in the same object is a deprecated duplicate with the same value, kept for
++ * existing consumers. It is not the per-range verdict of a "recovered" entry.
 + *
 + * Mixed member sets: `--opt configuration=<id>` names the
 + * configuration to read when the inputs hold several; a member-set refusal (MemberSetError, exit
@@ -19315,16 +19582,7 @@ index 0000000..21220fd
 +    meta["reader_module"] = fr.reader_module;
 +    meta["metadata_failures"] = fr.metadata_failures;
 +    meta["length"] = static_cast<uint64_t>(pr.data.size());
-+    Json rec = Json::array();
-+    for (const auto &r : merge(pr.recovered)) {
-+        Json x = Json::array();
-+        x.push_back(r.off);
-+        x.push_back(r.len);
-+        const char *v = verdict_str(r.verdict);
-+        x.push_back(v ? Json(v) : Json());
-+        x.push_back(r.how);
-+        rec.push_back(std::move(x));
-+    }
++    Json rec = recovered_to_json(pr.recovered);
 +    meta["recovered"] = std::move(rec);
 +
 +    write_bytes(a.out_data, pr.data);
@@ -19333,7 +19591,7 @@ index 0000000..21220fd
 +    if (const char *rl = std::getenv("RL_LABELS_OUT")) {
 +        if (*rl) {
 +            /* the rebuilt-label output: every rebuilt range (unmerged, file offsets),
-+             * the detail strings by first appearance, the verdict where the reader states one */
++             * the detail strings by first appearance, the verdict of each range */
 +            Json ranges = Json::array();
 +            std::vector<std::string> details;
 +            if (fr.stats.has("_rl_details")) /* the backend's full _d() registration order */
@@ -19347,8 +19605,7 @@ index 0000000..21220fd
 +                x.push_back(r.off);
 +                x.push_back(r.len);
 +                x.push_back(static_cast<uint64_t>(di));
-+                const char *v = verdict_str(r.verdict);
-+                x.push_back(v ? Json(v) : Json());
++                x.push_back(Json(verdict_str(r.verdict)));
 +                ranges.push_back(std::move(x));
 +            }
 +            std::set<std::string> sources;
@@ -27547,7 +27804,7 @@ index 0000000..b7230e3
 +};
 diff --git a/tsk/pool/lz4.cpp b/tsk/pool/lz4.cpp
 new file mode 100755
-index 0000000..08cf6b5
+index 0000000..3ccda15
 --- /dev/null
 +++ b/tsk/pool/lz4.cpp
 @@ -0,0 +1,1516 @@
@@ -27798,7 +28055,7 @@ index 0000000..08cf6b5
 +/**************************************
 +*  Common functions
 +**************************************/
-+static unsigned LZ4_NbCommonBytes (register size_t val)
++static unsigned LZ4_NbCommonBytes (size_t val)
 +{
 +    if (LZ4_isLittleEndian())
 +    {
@@ -30999,10 +31256,10 @@ index 0000000..16fa7ca
 +};
 diff --git a/tsk/raid/backend.hpp b/tsk/raid/backend.hpp
 new file mode 100644
-index 0000000..7287147
+index 0000000..da809b4
 --- /dev/null
 +++ b/tsk/raid/backend.hpp
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,131 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -31083,6 +31340,15 @@ index 0000000..7287147
 +    VolumeHandle (*open_volume)(const Request &);
 +};
 +
++/* The "recovered" list of the output contract: merge(recovered) as [offset, length, verdict, how]
++ * entries; the verdict is always one of the four verdict_str strings, never null. */
++Json recovered_to_json(const std::vector<Rebuilt> &recovered);
++
++/* Record the read-level outcome of a whole read ("normal" | "recovered" | "partial", PartialRead::outcome())
++ * in a meta object: under "outcome" (preferred) and, as a deprecated duplicate with the same value, under
++ * "verdict" (the key older consumers read). Not the per-range verdict of a "recovered" entry. */
++void set_read_outcome(Json &obj, const std::string &outcome);
++
 +/* the dispatch table (backends.cpp); nullptr for an unknown format */
 +const Backend *find_backend(const std::string &format);
 +const std::vector<Backend> &all_backends();
@@ -31127,10 +31393,10 @@ index 0000000..7287147
 +#endif
 diff --git a/tsk/raid/backends.cpp b/tsk/raid/backends.cpp
 new file mode 100644
-index 0000000..a832572
+index 0000000..4fcbf8b
 --- /dev/null
 +++ b/tsk/raid/backends.cpp
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,95 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -31143,6 +31409,24 @@ index 0000000..a832572
 +#include <algorithm>
 +
 +namespace tsk_raid {
++
++Json recovered_to_json(const std::vector<Rebuilt> &recovered) {
++    Json rec = Json::array();
++    for (const auto &r : merge(recovered)) {
++        Json x = Json::array();
++        x.push_back(r.off);
++        x.push_back(r.len);
++        x.push_back(Json(verdict_str(r.verdict)));
++        x.push_back(r.how);
++        rec.push_back(std::move(x));
++    }
++    return rec;
++}
++
++void set_read_outcome(Json &obj, const std::string &outcome) {
++    obj["outcome"] = outcome;
++    obj["verdict"] = outcome; /* deprecated duplicate of "outcome", kept for existing consumers */
++}
 +
 +/* "plain": one member image that holds the file system directly, no RAID layer. Not one of
 + * the corpus formats; it is the no-redundancy baseline reader and lets the CLI, MemberSource
@@ -31599,10 +31883,10 @@ index 0000000..104443f
 +#endif
 diff --git a/tsk/raid/btrfs_raid.cpp b/tsk/raid/btrfs_raid.cpp
 new file mode 100644
-index 0000000..c538a7c
+index 0000000..97e0c82
 --- /dev/null
 +++ b/tsk/raid/btrfs_raid.cpp
-@@ -0,0 +1,2299 @@
+@@ -0,0 +1,2302 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -32275,7 +32559,8 @@ index 0000000..c538a7c
 +        return;
 +    }
 +    std::memcpy(x.buf.data() + (pos - x.base), data.data(), length);
-+    if (detail) x.recovered.push_back(Rebuilt{pos, length, Verdict::Unstated, *detail});
++    /* a parity rebuild: nothing has checked it yet (verify_rebuilt upgrades it when the csum tree can) */
++    if (detail) x.recovered.push_back(Rebuilt{pos, length, Verdict::UnverifiableRebuild, *detail});
 +}
 +
 +} // namespace
@@ -32348,6 +32633,7 @@ index 0000000..c538a7c
 +    struct Outcome {
 +        int kind; /* 0 ok, 1 bad, 2 unverified */
 +        std::string text;
++        Verdict verdict = Verdict::UnverifiableRebuild; /* kind 0: BlockChecksumVerified */
 +    };
 +    std::map<uint64_t, Outcome> outcome;
 +
@@ -32390,7 +32676,7 @@ index 0000000..c538a7c
 +                        why = std::string("unverified: csum lookup failed (") + exc.what() + ")";
 +                    }
 +                    if (ok.has_value() && *ok)
-+                        outcome[s] = Outcome{0, "csum verified"};
++                        outcome[s] = Outcome{0, "csum verified", Verdict::BlockChecksumVerified};
 +                    else if (ok.has_value())
 +                        outcome[s] = Outcome{1, std::string(REBUILD_CSUM_MISMATCH) + ": rebuilt data sector at logical " +
 +                                                    hex(s) +
@@ -32416,10 +32702,11 @@ index 0000000..c538a7c
 +                failures.push_back(Gap{p, q - p, o.text});
 +            } else {
 +                std::string detail = r.how + "; " + o.text;
-+                if (!nr.empty() && nr.back().off + nr.back().len == p && nr.back().how == detail)
++                if (!nr.empty() && nr.back().off + nr.back().len == p && nr.back().how == detail &&
++                    nr.back().verdict == o.verdict)
 +                    nr.back().len += q - p;
 +                else
-+                    nr.push_back(Rebuilt{p, q - p, Verdict::Unstated, detail});
++                    nr.push_back(Rebuilt{p, q - p, o.verdict, detail});
 +            }
 +            p = q;
 +        }
@@ -35200,10 +35487,10 @@ index 0000000..6c0ebcd
 +#endif
 diff --git a/tsk/raid/draid.cpp b/tsk/raid/draid.cpp
 new file mode 100644
-index 0000000..bf5b308
+index 0000000..6adedbf
 --- /dev/null
 +++ b/tsk/raid/draid.cpp
-@@ -0,0 +1,1757 @@
+@@ -0,0 +1,1758 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -35758,7 +36045,7 @@ index 0000000..bf5b308
 +            for (const auto &s : bk.served[j]) {
 +                const uint64_t lo = s.first, hi = std::min<uint64_t>(s.first + s.second, row.data_size);
 +                if (hi > lo)
-+                    out.recovered.push_back(Rebuilt{row.abd_offset + lo, hi - lo, Verdict::Unstated, how});
++                    out.recovered.push_back(Rebuilt{row.abd_offset + lo, hi - lo, Verdict::BlockChecksumVerified, how});
 +            }
 +        }
 +        return out;
@@ -35802,7 +36089,7 @@ index 0000000..bf5b308
 +            for (const auto &col : data_cols) {
 +                const int64_t take = std::min<int64_t>(int64_t(col.size), end - pos);
 +                if (take > 0 && std::find(missing_data.begin(), missing_data.end(), col.devidx) != missing_data.end())
-+                    out.recovered.push_back(Rebuilt{uint64_t(pos), uint64_t(take), Verdict::Unstated,
++                    out.recovered.push_back(Rebuilt{uint64_t(pos), uint64_t(take), Verdict::UnverifiableRebuild,
 +                                                    where + ": data column on child " + std::to_string(col.devidx) +
 +                                                        " reconstructed from parity (missing children " +
 +                                                        py_list(missing) + ")"});
@@ -35868,6 +36155,7 @@ index 0000000..bf5b308
 +                }
 +            }
 +            if (unavailable) {
++                const Verdict rv = raidz::row_verdict(tol);
 +                const std::string how = where + ": data column on child " + std::to_string(col.devidx) +
 +                                        " rebuilt around unreadable sectors (" + detail + ")";
 +                uint64_t cur = pos;
@@ -35875,11 +36163,11 @@ index 0000000..bf5b308
 +                    if (lh.second <= cur || lh.first >= pos + take)
 +                        continue;
 +                    if (lh.first > cur)
-+                        out.recovered.push_back(Rebuilt{row.abd_offset + cur, lh.first - cur, Verdict::Unstated, how});
++                        out.recovered.push_back(Rebuilt{row.abd_offset + cur, lh.first - cur, rv, how});
 +                    cur = std::max(cur, lh.second);
 +                }
 +                if (cur < pos + take)
-+                    out.recovered.push_back(Rebuilt{row.abd_offset + cur, pos + take - cur, Verdict::Unstated, how});
++                    out.recovered.push_back(Rebuilt{row.abd_offset + cur, pos + take - cur, rv, how});
 +            }
 +            pos += take;
 +        }
@@ -36920,7 +37208,7 @@ index 0000000..bf5b308
 +    m["read_length_bytes"] = file_size;
 +    m["failures"] = failures;
 +    m["recovered"] = recovered;
-+    m["verdict"] = any_fail ? "partial" : any_rec ? "recovered" : "normal";
++    set_read_outcome(m, any_fail ? "partial" : any_rec ? "recovered" : "normal");
 +    Json geometry = Json::object();
 +    geometry["children"] = config.children;
 +    geometry["nparity"] = config.nparity;
@@ -44459,7 +44747,7 @@ index 0000000..15a1b43
 +#endif
 diff --git a/tsk/raid/partial.cpp b/tsk/raid/partial.cpp
 new file mode 100644
-index 0000000..b5d8ec7
+index 0000000..4aff2b9
 --- /dev/null
 +++ b/tsk/raid/partial.cpp
 @@ -0,0 +1,222 @@
@@ -44492,15 +44780,15 @@ index 0000000..b5d8ec7
 +        return "block checksum verified";
 +    case Verdict::ParityCrossCheckAgrees:
 +        return "parity cross-check agrees";
-+    case Verdict::SingleReconstruction:
-+        return "single reconstruction";
-+    case Verdict::Unstated:
-+    default:
-+        return nullptr;
++    case Verdict::UnverifiableRebuild:
++        return "unverifiable rebuild";
++    case Verdict::UnverifiedCopy:
++        return "unverified copy";
 +    }
++    return "unverifiable rebuild"; /* unreachable for a valid enumerator */
 +}
 +
-+const char *PartialRead::verdict() const {
++const char *PartialRead::outcome() const {
 +    if (!failures.empty())
 +        return "partial";
 +    if (!recovered.empty())
@@ -44687,10 +44975,10 @@ index 0000000..b5d8ec7
 +} // namespace tsk_raid
 diff --git a/tsk/raid/partial.hpp b/tsk/raid/partial.hpp
 new file mode 100644
-index 0000000..9b613a3
+index 0000000..4a4ad77
 --- /dev/null
 +++ b/tsk/raid/partial.hpp
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,154 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -44731,18 +45019,23 @@ index 0000000..9b613a3
 +};
 +
 +/**
-+ * The reader's own check verdict for a rebuilt range. The string forms are the fixed
-+ * explicit verdicts of the output contract:
-+ *   BlockChecksumVerified  -> "block checksum verified"
-+ *   ParityCrossCheckAgrees -> "parity cross-check agrees"
-+ *   SingleReconstruction   -> "single reconstruction"
-+ *   Unstated               -> null: the verdict is carried by `how`, in the same wording as
-+ *                             the Dissect extension (md/DDF: "... P and Q rebuilds agree" /
-+ *                             "... unverified: ..."; Btrfs: "...; csum verified" / "... unverified: ...").
++ * The reader's own check verdict for a rebuilt range. Every recovered range carries exactly one of
++ * these; the set is closed and the string forms are the fixed explicit verdicts of the output contract:
++ *   BlockChecksumVerified  -> "block checksum verified"  checked against a format checksum or hash and
++ *                             matched (ZFS block checksum, Btrfs csum tree, SnapRAID block hash)
++ *   ParityCrossCheckAgrees -> "parity cross-check agrees" independent rebuilds agree (RAID6 P == Q,
++ *                             RAID-Z row cross-check)
++ *   UnverifiableRebuild    -> "unverifiable rebuild"     rebuilt from parity with nothing left to check
++ *                             it: single parity (RAID4/5, RAID-Z1 rows, dRAID with one parity),
++ *                             RAID6 with a second member unavailable, a Btrfs or SnapRAID range
++ *                             without a matching checksum
++ *   UnverifiedCopy         -> "unverified copy"          served from another mirror copy (RAID1/RAID10,
++ *                             ZFS mirror) that no checksum checked
++ * `how` stays the free-text detail; the verdict is never parsed back out of it.
 + */
-+enum class Verdict { Unstated, BlockChecksumVerified, ParityCrossCheckAgrees, SingleReconstruction };
++enum class Verdict { BlockChecksumVerified, ParityCrossCheckAgrees, UnverifiableRebuild, UnverifiedCopy };
 +
-+const char *verdict_str(Verdict v); /* nullptr for Unstated */
++const char *verdict_str(Verdict v); /* never nullptr */
 +
 +/** A byte range that came back correct only through reconstruction. */
 +struct Rebuilt {
@@ -44757,8 +45050,10 @@ index 0000000..9b613a3
 +    std::vector<Gap> failures;
 +    std::vector<Rebuilt> recovered;
 +
-+    /* "normal" | "recovered" | "partial" */
-+    const char *verdict() const;
++    /* The read-level outcome: "normal" | "recovered" | "partial". Not the per-range Verdict of Rebuilt. */
++    const char *outcome() const;
++    /* Deprecated alias of outcome(); it is the read-level outcome, not a range verdict. */
++    [[deprecated("use outcome()")]] const char *verdict() const { return outcome(); }
 +    uint64_t failed_bytes() const;
 +    uint64_t recovered_bytes() const;
 +};
@@ -44840,10 +45135,10 @@ index 0000000..9b613a3
 +#endif
 diff --git a/tsk/raid/raid456.cpp b/tsk/raid/raid456.cpp
 new file mode 100644
-index 0000000..1c2e30c
+index 0000000..63c20c3
 --- /dev/null
 +++ b/tsk/raid/raid456.cpp
-@@ -0,0 +1,750 @@
+@@ -0,0 +1,755 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -45386,7 +45681,7 @@ index 0000000..1c2e30c
 +}
 +
 +Raid456Stream::Block Raid456Stream::reconstruct_checked(int dd, int pd, int qd, uint64_t oid, size_t length,
-+                                                        std::string &check) const {
++                                                        std::string &check, Verdict &verdict) const {
 +    if (m_level == 6 && pd >= 0 && qd >= 0) {
 +        Block via_p, via_q;
 +        if (pq_rebuilds(dd, pd, qd, oid, length, via_p, via_q)) {
@@ -45401,6 +45696,7 @@ index 0000000..1c2e30c
 +                                              " bytes differ)");
 +            }
 +            check = "P and Q rebuilds agree";
++            verdict = Verdict::ParityCrossCheckAgrees;
 +            return via_p;
 +        }
 +    }
@@ -45412,6 +45708,8 @@ index 0000000..1c2e30c
 +    } catch (const MemberOSError &) {
 +        block = reconstruct_probed(dd, pd, qd, oid, length);
 +    }
++    /* a rebuild with nothing left to check it against: RAID6 with a second member unavailable, or single parity */
++    verdict = Verdict::UnverifiableRebuild;
 +    if (m_level == 6)
 +        check = "unverified: a second member is unavailable here, no independent parity to cross-check";
 +    else
@@ -45459,8 +45757,9 @@ index 0000000..1c2e30c
 +
 +    Block block;
 +    std::string check;
++    Verdict verdict = Verdict::UnverifiableRebuild;
 +    try {
-+        block = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check);
++        block = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check, verdict);
 +    } catch (const RAIDError &e) {
 +        if (can_split) {
 +            split_span(pos, length, base, buf, failures, recovered, level);
@@ -45477,7 +45776,7 @@ index 0000000..1c2e30c
 +        return;
 +    }
 +    std::copy(block.begin(), block.end(), buf.begin() + static_cast<size_t>(pos - base));
-+    recovered.push_back({pos, length, Verdict::Unstated, detail + "; " + check});
++    recovered.push_back({pos, length, verdict, detail + "; " + check});
 +}
 +
 +void Raid456Stream::split_span(uint64_t pos, size_t length, uint64_t base, std::vector<uint8_t> &buf,
@@ -45498,8 +45797,9 @@ index 0000000..1c2e30c
 +    Info in = stripe_read_info(pos);
 +    const uint64_t oid = in.stripe * stripe_size + in.offset_in_stripe;
 +    std::string check;
++    Verdict verdict;
 +    if (!present(in.dd)) {
-+        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check);
++        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check, verdict);
 +        detail = "disk " + std::to_string(in.dd) + " missing from disk_map; " + check;
 +        rebuilt = true;
 +        return b;
@@ -45508,7 +45808,7 @@ index 0000000..1c2e30c
 +        rebuilt = false;
 +        return read_disk_block(in.dd, oid, length);
 +    } catch (const MemberOSError &ose) {
-+        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check);
++        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check, verdict);
 +        detail = "read of disk " + std::to_string(in.dd) + " failed (" + ose.what() + "), reconstructed; " + check;
 +        rebuilt = true;
 +        return b;
@@ -45596,7 +45896,7 @@ index 0000000..1c2e30c
 +} // namespace tsk_raid
 diff --git a/tsk/raid/raidstreams.cpp b/tsk/raid/raidstreams.cpp
 new file mode 100644
-index 0000000..a37d739
+index 0000000..e187dd8
 --- /dev/null
 +++ b/tsk/raid/raidstreams.cpp
 @@ -0,0 +1,638 @@
@@ -46090,7 +46390,7 @@ index 0000000..a37d739
 +                    } else {
 +                        std::copy(sdata.begin(), sdata.end(), out.data.begin() + buf_offset + p);
 +                        if (sdev != dev)
-+                            append_coalesced(srec, Rebuilt{pos + p, step, Verdict::Unstated,
++                            append_coalesced(srec, Rebuilt{pos + p, step, Verdict::UnverifiedCopy,
 +                                                           "primary device " + std::to_string(dev) +
 +                                                               " unavailable/unreadable, used mirror copy on device " +
 +                                                               std::to_string(sdev)});
@@ -46103,7 +46403,7 @@ index 0000000..a37d739
 +        } else {
 +            std::copy(data.begin(), data.end(), out.data.begin() + buf_offset);
 +            if (used_dev != dev)
-+                out.recovered.push_back({pos, read_length, Verdict::Unstated,
++                out.recovered.push_back({pos, read_length, Verdict::UnverifiedCopy,
 +                                         "primary device " + std::to_string(dev) +
 +                                             " unavailable/unreadable, used mirror copy on device " +
 +                                             std::to_string(used_dev)});
@@ -46332,10 +46632,10 @@ index 0000000..ae19525
 +#endif
 diff --git a/tsk/raid/raidstreams_internal.hpp b/tsk/raid/raidstreams_internal.hpp
 new file mode 100644
-index 0000000..31948c1
+index 0000000..9243a60
 --- /dev/null
 +++ b/tsk/raid/raidstreams_internal.hpp
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,240 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -46550,7 +46850,8 @@ index 0000000..31948c1
 +    Block reconstruct_dual_data(int dd, int other, int pd, int qd, uint64_t oid, size_t length) const;
 +    Block reconstruct_probed(int dd, int pd, int qd, uint64_t oid, size_t length) const;
 +    bool pq_rebuilds(int dd, int pd, int qd, uint64_t oid, size_t length, Block &via_p, Block &via_q) const;
-+    Block reconstruct_checked(int dd, int pd, int qd, uint64_t oid, size_t length, std::string &check) const;
++    Block reconstruct_checked(int dd, int pd, int qd, uint64_t oid, size_t length, std::string &check,
++                              Verdict &verdict) const;
 +
 +    void read_span_partial(uint64_t pos, size_t length, uint64_t base, std::vector<uint8_t> &buf,
 +                           std::vector<Gap> &failures, std::vector<Rebuilt> &recovered, size_t level) const;
@@ -46577,10 +46878,10 @@ index 0000000..31948c1
 +#endif
 diff --git a/tsk/raid/raidz.cpp b/tsk/raid/raidz.cpp
 new file mode 100644
-index 0000000..0ea8c15
+index 0000000..2656249
 --- /dev/null
 +++ b/tsk/raid/raidz.cpp
-@@ -0,0 +1,3830 @@
+@@ -0,0 +1,3842 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -48010,8 +48311,19 @@ index 0000000..0ea8c15
 +    }
 +    for (const auto &s : res.served)
 +        v.push_back(LabelledRange{s.off, s.len,
-+                                  s.cross_checked ? Verdict::ParityCrossCheckAgrees : Verdict::SingleReconstruction});
++                                  s.cross_checked ? Verdict::ParityCrossCheckAgrees : Verdict::UnverifiableRebuild});
 +    return v;
++}
++
++Verdict row_verdict(const RowResult &res) {
++    if (res.detail && res.detail->find("block checksum verified") != std::string::npos)
++        return Verdict::BlockChecksumVerified;
++    if (res.served.empty())
++        return Verdict::UnverifiableRebuild;
++    for (const auto &s : res.served)
++        if (!s.cross_checked)
++            return Verdict::UnverifiableRebuild;
++    return Verdict::ParityCrossCheckAgrees;
 +}
 +
 +/* ---- known zero sectors past EOF (see raidz.hpp) ----------------------------------------- */
@@ -48912,7 +49224,7 @@ index 0000000..0ea8c15
 +            n_recovered_ranges++;
 +            recovered_bytes += n;
 +            r.pr.recovered.push_back(Rebuilt{fo, n, res.checksum_ok && *res.checksum_ok ? Verdict::BlockChecksumVerified
-+                                                                                         : Verdict::Unstated,
++                                                                                         : Verdict::UnverifiedCopy,
 +                                             res.pieced ? "mirror: pieced per sector from the readable copies"
 +                                                        : "mirror: served by a later copy"});
 +        }
@@ -49838,13 +50150,14 @@ index 0000000..0ea8c15
 +                    }
 +                }
 +                if (r.detail) {
++                    const Verdict rv = raidz::row_verdict(r);
 +                    uint64_t cur = slice_start;
 +                    std::vector<raidz::RowFailure> fl = r.failures; /* already sorted */
 +                    fl.push_back(raidz::RowFailure{slice_end, 0, ""});
 +                    for (const auto &f : fl) {
 +                        const uint64_t seg_end = std::min(std::max(f.off, slice_start), slice_end);
 +                        if (seg_end > cur)
-+                            pr.recovered.push_back(Rebuilt{row_start + cur, seg_end - cur, Verdict::Unstated,
++                            pr.recovered.push_back(Rebuilt{row_start + cur, seg_end - cur, rv,
 +                                                           "Row " + std::to_string(row) + ": " + *r.detail});
 +                        cur = std::max(cur, std::min(f.off + f.len, slice_end));
 +                    }
@@ -49876,7 +50189,7 @@ index 0000000..0ea8c15
 +                continue;
 +            }
 +            if (!missing_data.empty())
-+                pr.recovered.push_back(Rebuilt{abs_start, abs_len, Verdict::Unstated,
++                pr.recovered.push_back(Rebuilt{abs_start, abs_len, Verdict::UnverifiableRebuild,
 +                                               "Row " + std::to_string(row) + ": reconstructed (missing data devidx " +
 +                                                   missing_repr + ")"});
 +            std::copy(row_bytes.begin() + long(slice_start), row_bytes.begin() + long(slice_end),
@@ -50413,10 +50726,10 @@ index 0000000..0ea8c15
 +
 diff --git a/tsk/raid/raidz.hpp b/tsk/raid/raidz.hpp
 new file mode 100644
-index 0000000..4e91fb6
+index 0000000..c1e2c20
 --- /dev/null
 +++ b/tsk/raid/raidz.hpp
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,373 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -50653,7 +50966,7 @@ index 0000000..4e91fb6
 +/** The per-range verdict labels of one read_row_tolerant call
 + *  (row-relative, before the caller's clipping): if "block checksum verified" is in the detail,
 + *  every range of `own` (the call's rebuilt_out entries) is BlockChecksumVerified; otherwise
-+ *  each served position is ParityCrossCheckAgrees (cross-checked) or SingleReconstruction.
++ *  each served position is ParityCrossCheckAgrees (cross-checked) or UnverifiableRebuild.
 + *  Empty when detail is nullopt. */
 +struct LabelledRange {
 +    uint64_t off;
@@ -50662,6 +50975,12 @@ index 0000000..4e91fb6
 +};
 +std::vector<LabelledRange> rebuilt_labels(const RowResult &res,
 +                                          const std::vector<std::pair<uint64_t, uint64_t>> &own);
++
++/** One verdict for everything a read_row_tolerant call rebuilt, for callers that report the row as a
++ *  whole: BlockChecksumVerified if the detail says the block checksum verified, ParityCrossCheckAgrees
++ *  if every served rebuilt position was cross-checked, otherwise UnverifiableRebuild (a range that
++ *  mixes both is labelled by the weaker claim). */
++Verdict row_verdict(const RowResult &res);
 +
 +/* ---- known zero sectors past the file's EOF ---------------------------------------------
 + *
@@ -50786,10 +51105,10 @@ index 0000000..4e91fb6
 +#endif
 diff --git a/tsk/raid/snapraid.cpp b/tsk/raid/snapraid.cpp
 new file mode 100644
-index 0000000..d517b2f
+index 0000000..5984208
 --- /dev/null
 +++ b/tsk/raid/snapraid.cpp
-@@ -0,0 +1,1323 @@
+@@ -0,0 +1,1324 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -51659,7 +51978,7 @@ index 0000000..d517b2f
 +    for (const auto &b : f.blocks)
 +        bp.push_back(b.position);
 +    r["block_positions"] = bp;
-+    r["verdict"] = res.verdict();
++    set_read_outcome(r, res.outcome());
 +    Json fl = Json::array(), rl = Json::array(), fs = Json::array(), rs = Json::array();
 +    for (const auto &x : res.failures) {
 +        Json e = Json::array();
@@ -51739,7 +52058,8 @@ index 0000000..d517b2f
 +        uint64_t s = x.off, e = std::min(x.off + x.len, limit);
 +        if (s < e)
 +            pr.recovered.push_back({base + s, e - s,
-+                                    (x.verified && *x.verified) ? Verdict::BlockChecksumVerified : Verdict::Unstated,
++                                    (x.verified && *x.verified) ? Verdict::BlockChecksumVerified
++                                                                : Verdict::UnverifiableRebuild,
 +                                    x.detail});
 +    }
 +}
@@ -52115,10 +52435,10 @@ index 0000000..d517b2f
 +} // namespace tsk_raid
 diff --git a/tsk/raid/snapraid_array.hpp b/tsk/raid/snapraid_array.hpp
 new file mode 100644
-index 0000000..b1477c6
+index 0000000..487101a
 --- /dev/null
 +++ b/tsk/raid/snapraid_array.hpp
-@@ -0,0 +1,802 @@
+@@ -0,0 +1,805 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -52250,7 +52570,8 @@ index 0000000..b1477c6
 +    std::vector<uint8_t> data;
 +    std::vector<UnrecoverableBlock> failures;
 +    std::vector<RecoveredBlock> recovered;
-+    std::string verdict() const {
++    /* The read-level outcome: "normal" | "recovered" | "partial". Not the per-range verdict of a RecoveredBlock. */
++    std::string outcome() const {
 +        if (!failures.empty())
 +            return "partial";
 +        for (const auto &r : recovered)
@@ -52258,6 +52579,8 @@ index 0000000..b1477c6
 +                return "recovered";
 +        return "normal";
 +    }
++    /* Deprecated alias of outcome(); it is the read-level outcome, not a range verdict. */
++    [[deprecated("use outcome()")]] std::string verdict() const { return outcome(); }
 +};
 +
 +enum class Mode { WithinLimit, PastLimit, Legacy9d3f933 };
