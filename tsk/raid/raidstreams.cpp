@@ -187,7 +187,7 @@ PartialRead LinearStream::read_partial(uint64_t off, size_t len) {
 /* ----------------------------------------------------------------------------- RAID0Stream */
 
 Raid0Stream::Raid0Stream(const VirtualDisk &vd) : m_vd(vd) {
-    const auto &disk_map = m_vd.disk_map; /* std::map: sorted by role, as dict(sorted(...)) */
+    const auto &disk_map = m_vd.disk_map; /* std::map: sorted by role */
     m_missing = missing_roles(vd);
     const uint64_t stripe_size = vd.stripe_size;
     if (stripe_size == 0)
@@ -268,7 +268,7 @@ const Raid0Stream::Zone *Raid0Stream::find_zone(uint64_t offset, uint64_t &offse
 
 Raid0Stream::Mapped Raid0Stream::map(uint64_t offset) const {
     /* RAID0 mapping, the historical md read arithmetic, kept as is: the
-     * member is looked up by KEY `stripe % width` in the zone's role-keyed device dict, and the
+     * member is looked up by KEY `stripe % width` in the zone's role-keyed device map, and the
      * zone's dev_start is not added -- both only matter for multi-zone (unequal-size) sets. */
     const uint64_t stripe_size = m_vd.stripe_size;
     uint64_t offset_in_zone = 0;
@@ -306,7 +306,7 @@ PartialRead Raid0Stream::read_partial(uint64_t offset, size_t length) {
                 {pos, read_length, "disk " + std::to_string(m.disk_idx) + " missing from disk_map (RAID0: no redundancy)"});
         } else {
             /* sector retry: a present member whose read of the
-             * stripe span fails (OSError or a short read) is re-read sector by sector (512 B,
+             * stripe span fails (a read error or a short read) is re-read sector by sector (512 B,
              * aligned to the member), so only the sectors that do not read become failures and
              * every other byte of the span is served (without the retry, one bad sector would fail
              * its whole chunk span). This also localizes a failure of a stacked member, e.g. a RAID1
@@ -412,12 +412,12 @@ std::vector<int> Raid10Stream::candidates(int dev) const {
 
 bool Raid10Stream::read_stripe_copy(int dev, uint64_t off_on_disk_stripe, size_t read_length,
                                     std::vector<uint8_t> &data, int &used_dev, std::string &last_error) const {
-    /* _read_stripe_copy: near-copies-only fallback; far/offset layouts read the primary only. */
+    /* near copies only; far/offset layouts read the primary only. */
     last_error = "None";
     for (int cand : candidates(dev)) {
         auto it = m_vd.disk_map.find(cand);
         if (it == m_vd.disk_map.end()) {
-            last_error = std::to_string(cand); /* str(KeyError(candidate_dev)) */
+            last_error = std::to_string(cand); /* the reason text is the missing role number */
             continue;
         }
         RawRead rr = raw_read(it->second, it->second.offset + off_on_disk_stripe, read_length);

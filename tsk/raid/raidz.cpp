@@ -159,12 +159,12 @@ class SourceIO : public ChildIO {
     SourcePtr m_s;
 };
 
-/* _StaticReader: one already-known column's bytes at base_offset. */
+/* One already-known column's bytes, starting at base_offset. */
 class StaticIO : public ChildIO {
   public:
     StaticIO(Bytes data, uint64_t base) : m_data(std::move(data)), m_base(base) {}
     Bytes read(uint64_t off, uint64_t n) override {
-        /* data[start : start + n], clamped to the column's bytes */
+        /* n bytes from start, clamped to the column's bytes */
         if (off < m_base)
             return Bytes(); /* never happens: callers read inside the column */
         uint64_t start = off - m_base;
@@ -297,7 +297,7 @@ void translate(Bytes &b, const MulTable &t) {
         x = t.t[x];
 }
 
-/* xor_prefix: base with overlay XORed into its first overlay.size() bytes */
+/* base with overlay XORed into its first overlay.size() bytes */
 void xor_prefix(Bytes &base, const Bytes &overlay) {
     const size_t n = std::min(base.size(), overlay.size());
     for (size_t i = 0; i < n; i++)
@@ -830,7 +830,7 @@ std::vector<std::pair<std::string, Bytes>> sector_candidates(const RaidzMap &sub
     std::vector<std::pair<std::string, Bytes>> out;
     if (n_missing > avail.size())
         return out;
-    /* itertools.combinations(avail, n_missing), lexicographic */
+    /* every n_missing-element combination of avail, in lexicographic order */
     std::vector<size_t> idx(n_missing);
     for (size_t i = 0; i < n_missing; i++)
         idx[i] = i;
@@ -1074,7 +1074,7 @@ RowResult read_row_tolerant(const RaidzMap &rmap, const Children &children_in, u
         if (candidates.empty() && refine) {
             /* 512-byte re-solve: re-solve this sector position in min_sector pieces, each
              * from the columns (parity included) readable over that piece alone. Used only if some
-             * piece is rebuilt; otherwise the whole-sector result below is kept verbatim. */
+             * piece is rebuilt; otherwise the whole-sector result below is kept unchanged. */
             struct Piece {
                 uint64_t lo;
                 RaidzMap sub;
@@ -1241,7 +1241,7 @@ RowResult read_row_tolerant(const RaidzMap &rmap, const Children &children_in, u
             for (int i : e.missing) {
                 const Bytes a = col_slice(e.sub_data_cols, ref, i), b = col_slice(e.sub_data_cols, other, i);
                 for (const auto &h : e.holes.at(i)) {
-                    /* a[lo:hi] != b[lo:hi], each slice clamped to its bytes */
+                    /* do a and b differ over [lo, hi), each range clamped to its own length */
                     auto sl = [&](const Bytes &x) {
                         const uint64_t s = std::min<uint64_t>(h.first, x.size()), t = std::min<uint64_t>(h.second, x.size());
                         return Bytes(x.begin() + long(s), x.begin() + long(std::max(s, t)));
@@ -1881,7 +1881,7 @@ uint64_t exact_u64(const std::string &digits) {
     return v;
 }
 
-/* blocks[i]["cksum"] as exact words (nullopt: absent / null / empty, i.e. blk.get("cksum") falsy) */
+/* each block's "cksum" as exact words (nullopt: absent, null or empty) */
 std::vector<std::optional<raidz::CksumWords>> exact_cksums(const std::string &path, size_t nblocks) {
     std::ifstream f(path, std::ios::binary);
     if (!f)
@@ -2608,7 +2608,7 @@ FileResult zfs_read_file(const Request &req) {
  * The volume: RaidzStream with fixed row_size rows. --opt keys:
  *   addresses=<vdev_addresses.json>  row i at blocks[i][1] (dva offset), row_size = datablksz,
  *                                    size = n_rows * row_size, every block must be an uncompressed
- *                                    full row (as cmd_read refuses otherwise); oracle-assisted,
+ *                                    full row (any other block is refused); oracle-assisted,
  *                                    and the meta says so.
  *   row_size=<bytes>                 without addresses: rows packed from DVA 0 at
  *                                    compute_row_asize() strides (RaidzStream's own assumption);
@@ -2639,7 +2639,7 @@ namespace nv {
 
 /* The on-disk XDR packed nvlist. */
 struct Value;
-using List = std::vector<std::pair<std::string, Value>>; /* insertion order; dict semantics on lookup */
+using List = std::vector<std::pair<std::string, Value>>; /* insertion order; one entry per key */
 struct Value {
     enum Kind { Bool, UInt, Int, Str, Bytes, StrArr, IntArr, ListV, ListArr } kind = Bool;
     uint64_t u = 0;
@@ -2786,7 +2786,7 @@ std::shared_ptr<List> decode_list_body(Cursor &c, int depth) {
         bool replaced = false;
         for (auto &kv : *out)
             if (kv.first == name) {
-                kv.second = v; /* a dict: the later value wins, the key keeps its place */
+                kv.second = v; /* a repeated name: the later value wins, the key keeps its place */
                 replaced = true;
             }
         if (!replaced)

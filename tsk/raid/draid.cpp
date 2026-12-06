@@ -1041,7 +1041,7 @@ std::optional<uint64_t> exact_u64_literal(const RawJ &j) {
     return v;
 }
 
-/* list(fletcher4(data)) == entry["fletcher4"], with the entry's words taken exactly */
+/* fletcher4(data) equals the entry's "fletcher4" words, compared exactly */
 bool fletcher4_equals(const RawJ *entry, const std::array<uint64_t, 4> &w) {
     const RawJ *want = entry ? entry->get("fletcher4") : nullptr;
     if (!want || want->kind != RawJ::Arr || want->items.size() != 4)
@@ -1468,7 +1468,7 @@ VolumeHandle draid_open_volume(const Request &req) {
                                              vdev.getType() + "' is not draid");
         const uint64_t nparity = vdev.getParity(), ndata = vdev.getDraidNdata(), nspares = vdev.getDraidNspares(),
                        ngroups = vdev.getDraidNgroups(), nchildren = vdev.getNoChildren();
-        /* DraidInfo.__post_init__ */
+        /* validate the label's geometry */
         if (nparity < 1 || nparity > 3)
             throw Refusal("draid_label", "Unsupported/invalid dRAID nparity: " + std::to_string(nparity) +
                                              " (must be 1, 2 or 3)");
@@ -1507,7 +1507,7 @@ VolumeHandle draid_open_volume(const Request &req) {
     }
     const Geo g = geo.begin()->second;
     const draid::DraidConfig config{int(g[0]), int(g[1]), int(g[2]), int(g[3]), int(g[4]), int(g[5])};
-    auto perms = std::make_shared<const draid::Perms>(config.perms()); /* raises unless the table verifies */
+    auto perms = std::make_shared<const draid::Perms>(config.perms()); /* throws unless the table verifies */
     const std::vector<uint8_t> flat = draid::flatten(*perms);
 
     raidz::Children children;
@@ -1576,7 +1576,7 @@ VolumeHandle draid_open_volume(const Request &req) {
         }
     }
 
-    /* res = stream.read_partial(0, file_size), block by block (the same ranges, the same order),
+    /* the file through stream->read_partial from 0 to file_size, block by block (the same ranges, the same order),
      * keeping per block only what the meta needs; the CLI then reads the volume itself */
     const uint64_t length = std::min(file_size, stream->size());
     Json failures = Json::array(), recovered = Json::array();

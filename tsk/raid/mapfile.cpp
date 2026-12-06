@@ -5,16 +5,16 @@
  * mapfile_summary).
  *
  * Text rules the parse depends on:
- *   - the file is decoded as UTF-8 (invalid UTF-8 raises MapfileError; a mapfile is ASCII in
+ *   - the file is decoded as UTF-8 (invalid UTF-8 throws MapfileError; a mapfile is ASCII in
  *     practice);
  *   - line boundaries: \n \r \r\n \v \f \x1c \x1d \x1e \x85    ;
  *   - a comment starts at the FIRST '#' anywhere on the line;
  *   - strip / split on Unicode whitespace;
  *   - numbers: sign, 0x/0o/0b (any case), '_' digit separators, decimal without leading
- *     zeros ("010" raises, "0", "00" and "0_0" are 0).
+ *     zeros ("010" throws, "0", "00" and "0_0" are 0).
  * Rejected inputs (none reachable from a ddrescue-written mapfile):
- *   - a negative number or one >= 2^64 raises MapfileError;
- *   - non-ASCII Unicode decimal digits raise MapfileError.
+ *   - a negative number or one >= 2^64 throws MapfileError;
+ *   - non-ASCII Unicode decimal digits throw MapfileError.
  */
 #include "mapfile.hpp"
 #include "mapfile_blocks.hpp"

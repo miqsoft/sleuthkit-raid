@@ -46,7 +46,7 @@ struct DraidMapEntry {
     uint64_t checksum;
 };
 
-/** DRAID_MAPS: ONLY the child counts 5 and 6 are carried. An unlisted count raises. */
+/** DRAID_MAPS: ONLY the child counts 5 and 6 are carried. An unlisted count throws. */
 const std::map<int, DraidMapEntry> &draid_maps();
 
 /** A permutation table: nperms rows of children child ids (children <= 255, so bytes). */
@@ -55,10 +55,10 @@ using Perms = std::vector<std::vector<uint8_t>>;
 /** vdev_draid_rand(): xoroshiro128++ over a two-word state, mutated in place. */
 uint64_t draid_rand(std::array<uint64_t, 2> &state);
 
-/** fletcher_4_native_varsize()'s zc_word[0]; len % 4 != 0 raises RAIDZError. */
+/** fletcher_4_native_varsize()'s zc_word[0]; len % 4 != 0 throws RAIDZError. */
 uint64_t fletcher4_word0(const uint8_t *data, size_t len);
 
-/** OpenZFS's two checks (every row a permutation, fletcher-4 word 0 == checksum); raises
+/** OpenZFS's two checks (every row a permutation, fletcher-4 word 0 == checksum); throws
  *  RAIDZError. A checksum of nullopt or 0 skips the second check. */
 void verify_perms(const Perms &perms, int children, std::optional<uint64_t> checksum);
 
@@ -92,7 +92,7 @@ struct DraidMap {
 };
 
 /** DraidConfig: the label's geometry plus vdev_draid_init()'s derived constants.
- *  The constructor raises RAIDZError on an invalid geometry. */
+ *  The constructor throws RAIDZError on an invalid geometry. */
 class DraidConfig {
   public:
     DraidConfig(int children, int nparity, int ndata, int nspares, int ngroups, int ashift);
@@ -124,7 +124,7 @@ DraidMap compute_row_map(const DraidConfig &config, uint64_t logical_offset, uin
 
 /* ---- block rows and the file stream ------------------------------------------------------ */
 
-/** vdev_draid_asize() (psize == 0 raises "psize must be > 0, got 0") */
+/** vdev_draid_asize() (psize == 0 throws "psize must be > 0, got 0") */
 uint64_t draid_asize(const DraidConfig &config, uint64_t psize);
 /** vdev_draid_asize_to_psize() */
 uint64_t draid_asize_to_psize(const DraidConfig &config, uint64_t asize);
@@ -230,7 +230,7 @@ class DraidStream : public Source {
 
   private:
     std::vector<uint8_t> read_exact(int devidx, const SourcePtr &fh, uint64_t offset, uint64_t size);
-    /** the plain read_block_partial (no known-zero rule), verbatim */
+    /** read_block_partial without the known-zero rule */
     PartialRead read_block_partial_base(size_t index);
 
     DraidConfig m_config;

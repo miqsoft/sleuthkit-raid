@@ -179,7 +179,7 @@ struct LitParser {
                         ++k;
                     }
                     v.s += char(val & 0xFF);
-                } else { /* an unknown escape is kept verbatim */
+                } else { /* an unknown escape is kept as written */
                     v.s += '\\';
                     v.s += e;
                 }
@@ -1078,7 +1078,7 @@ static void build_vg(Lvm2 &l, const std::vector<std::shared_ptr<Device>> &attach
 /* ------------------------------------------------------------------ opening */
 
 uint64_t pv_size(const VolumeGroup &vg, const PhysicalVolume &pv) {
-    /* PhysicalVolume.size: dev_size * vg.extent_size when dev_size is set
+    /* the PV size: dev_size * vg.extent_size when dev_size is set
      * (dev_size is in sectors, so this overstates the size; it only ever widens the PV window,
      * which the reads below never reach), else (pe_start + pe_count * extent_size) * 512. */
     if (pv.has_dev_size && pv.dev_size)
@@ -1090,7 +1090,7 @@ SourcePtr open_pv(const VolumeGroup &vg, const PhysicalVolume &pv) {
     if (!pv.dev)
         throw Lvm2Error("Physical volume not found: " + pv.name + " (id=" + pv.id + ", device=" + pv.device + ")");
     /* the PV's data area, from its 512-aligned start, size bytes long;
-     * widened to PhysicalVolume.size when that is larger. */
+     * widened to pv_size() when that is larger. */
     const DiskLocn &area = pv.dev->data_areas.front();
     uint64_t base = area.offset / SECTOR_SIZE * SECTOR_SIZE;
     uint64_t size = std::max<uint64_t>(pv.dev->size, pv_size(vg, pv));

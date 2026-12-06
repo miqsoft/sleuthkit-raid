@@ -59,7 +59,7 @@ uint32_t le32(const uint8_t *p) {
 }
 uint64_t le64(const uint8_t *p) { return static_cast<uint64_t>(le32(p)) | (static_cast<uint64_t>(le32(p + 4)) << 32); }
 
-/* str(uuid.UUID(bytes_le=b)) */
+/* 16 UUID bytes, the first three fields little-endian, as 8-4-4-4-12 hex text */
 std::string uuid_bytes_le(const uint8_t *b) {
     static const int order[16] = {3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15};
     static const char *hex = "0123456789abcdef";
@@ -73,8 +73,8 @@ std::string uuid_bytes_le(const uint8_t *b) {
     return s;
 }
 
-/* A strict metadata read through the member: a gap in the superblock read is an OSError
- * refusal, a short read is an EOFError refusal. */
+/* A strict metadata read through the member: a gap in the superblock read is a refusal with an "OSError: "
+ * reason, a short read one with an "EOFError: " reason. */
 std::vector<uint8_t> read_meta(const SourcePtr &dev, const std::string &name, uint64_t off, size_t len) {
     DiskSlot slot{0, dev, dev->size(), name};
     RawRead rr = raw_read(slot, off, len);
@@ -101,7 +101,7 @@ SuperLoc find_super_block(const SourcePtr &dev, const std::string &name) {
             continue;
         DiskSlot slot{0, dev, dev->size(), name};
         RawRead rr = raw_read(slot, static_cast<uint64_t>(sector) * SECTOR_SIZE, 12);
-        if (rr.kind == RawRead::OSERR) /* fh.read(12) raised: propagates out of find_super_block */
+        if (rr.kind == RawRead::OSERR) /* the 12-byte magic read failed: the error propagates out of find_super_block */
             throw MdError("OSError: " + rr.err);
         if (rr.kind == RawRead::SHORT)
             continue;
@@ -276,10 +276,10 @@ std::string role_conflict(const std::vector<MdDisk> &disks) {
     return "";
 }
 
-/* MDVirtualDisk.__init__ with _select_members and the array sizes. info: the member
+/* The md array from its parsed members: member selection and the array sizes. info: the member
  * set's identity; the role-collision check runs and every excluded copy is disclosed in it. */
 MdArray build_virtual_disk(std::vector<MdDisk> disks, bool allow_stale, mix::Info *info = nullptr) {
-    /* MDConfiguration: sorted by raid_disk (a None role among others is a TypeError refusal) */
+    /* members sorted by raid_disk (a member without a role, among others, is a TypeError refusal) */
     for (const auto &d : disks)
         if (!d.has_role && disks.size() > 1)
             throw MdError("TypeError: '<' not supported between instances of 'NoneType' and 'int' "
@@ -292,7 +292,7 @@ MdArray build_virtual_disk(std::vector<MdDisk> disks, bool allow_stale, mix::Inf
         if (d.events > ref->events)
             ref = &d;
 
-    /* _select_members */
+    /* member selection: the best copy of each role */
     std::map<int64_t, const MdDisk *> geometry; /* role -> best copy (insertion = role order) */
     std::vector<int64_t> geometry_order;
     std::vector<Excluded> excluded;
@@ -326,7 +326,7 @@ MdArray build_virtual_disk(std::vector<MdDisk> disks, bool allow_stale, mix::Inf
             case 1: tolerance = static_cast<int>(ref->raid_disks) - 1; break;
             case 4: case 5: tolerance = 1; break;
             case 6: tolerance = 2; break;
-            default: tolerance = -1; break; /* None */
+            default: tolerance = -1; break; /* no tolerance defined for this level */
             }
             int n_missing = static_cast<int>(ref->raid_disks) - static_cast<int>(geometry.size() - stale.size());
             std::vector<int64_t> order(stale.begin(), stale.end());
@@ -439,10 +439,10 @@ MdArray build_virtual_disk(std::vector<MdDisk> disks, bool allow_stale, mix::Inf
     return arr;
 }
 
-/* MD(): parse every member (a member that is not md is an MdError: the refusal it always was).
+/* Parses every member (a member that is not md is an MdError refusal).
  * tolerate (tolerant member-set mode): an input
  * without an MD superblock (no superblock found, or a short read) is unlabeled --
- * it stays in `tolerate` with a null configuration ID -- instead of an error. An OSError
+ * it stays in `tolerate` with a null configuration ID -- instead of an error. A read error
  * (a gap in the member's own superblock read) is tolerated the same way and recorded in
  * tolerate->metadata_unreadable, so the input is excluded member_metadata_unreadable (an absent
  * member; before: an error that refused the whole set). At least one input must be an MD member. */
@@ -596,9 +596,9 @@ Json md_parity_sample(const VirtualDisk &vd, mix::Info &info) {
         const uint64_t off = (k * SAMPLE_SLICE) % chunk;
         const size_t length = size_t(std::min(SAMPLE_SLICE, chunk - off));
         sampled++;
-        std::vector<int> slot_to_disk;
+        std::vector<int> slot_to_disk, coef;
         int pd = -1, qd = -1;
-        stream->row_layout_of(row, slot_to_disk, pd, qd);
+        stream->row_layout_of(row, slot_to_disk, coef, pd, qd);
         std::map<int, std::vector<uint8_t>> blocks;
         bool failed = false;
         for (int d = 0; d < vd.num_disks && !failed; d++) {
@@ -632,7 +632,7 @@ Json md_parity_sample(const VirtualDisk &vd, mix::Info &info) {
         if (q_checked && qd >= 0) {
             std::vector<uint8_t> q(length, 0);
             for (int sl = 0; sl < data_disks; sl++)
-                gf::mul_acc(q.data(), data[size_t(sl)]->data(), length, gf::pow_g(sl));
+                gf::mul_acc(q.data(), data[size_t(sl)]->data(), length, gf::pow_g(coef.at(size_t(sl))));
             bad_q = q != blocks.at(qd);
         }
         p_bad += bad_p ? 1 : 0;
@@ -681,7 +681,7 @@ Json excluded_json(const std::vector<Excluded> &ex) {
 
 /* ------------------------------------------------------------------- stale annotation */
 
-/* _annotate_stale: failures that depend on a member left out as stale name it. */
+/* Failures that depend on a member left out as stale name it. */
 class MdStaleStream : public RaidStream {
   public:
     MdStaleStream(SourcePtr inner, const VirtualDisk &vd, const std::vector<Excluded> &stale)
@@ -733,7 +733,7 @@ class MdStaleStream : public RaidStream {
   private:
     struct Unit {
         uint64_t pos, step;
-        int dd; /* -1: the level has no such notion (None) */
+        int dd; /* -1: the level has no such notion */
     };
     std::vector<Unit> units(uint64_t offset, uint64_t length) const {
         std::vector<Unit> v;
@@ -793,7 +793,7 @@ class MdStaleStream : public RaidStream {
     std::vector<int> m_left_order, m_served_order;
 };
 
-/* MDVirtualDisk.open(): the level's stream, annotated with any stale member */
+/* The level's stream, annotated with any stale member */
 SourcePtr md_open(const MdArray &arr) {
     SourcePtr s = open_stream(arr.vd);
     std::vector<Excluded> stale;
@@ -847,7 +847,7 @@ namespace {
 
 /* does any md set among the members have level 4/5/6 (the reference disk's level, as
  * build_virtual_disk takes it)? Then file mode is the RAID456 path below. A parse error answers
- * true, so that path raises the refusal it always raised. */
+ * true, so that path throws its refusal. */
 bool md_any_456_set(const Request &req) {
     try {
         auto members = open_members(req.images, req.mapfiles);

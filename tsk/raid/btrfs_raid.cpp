@@ -142,7 +142,7 @@ Device::Device(SourcePtr src, std::string name)
 std::vector<uint8_t> Device::read(uint64_t off, size_t len) const {
     if (len == 0) return {};
     if (m_member) {
-        /* badrange.FlakyFile.read: the first (lowest) mapfile range overlapping [start, end) */
+        /* the first (lowest) mapfile range overlapping [start, end) */
         const auto &bad = m_member->bad_ranges();
         auto it = std::upper_bound(bad.begin(), bad.end(), off,
                                    [](uint64_t o, const MapRange &r) { return o < r.off + r.len; });
@@ -165,7 +165,7 @@ std::vector<uint8_t> Device::read(uint64_t off, size_t len) const {
 /* ---------------------------------------------------------------------------- ChunkStream */
 
 void ChunkStream::add_chunk(Chunk c) {
-    /* ChunkStream.add: skip a chunk we already have for this offset */
+    /* skip a chunk we already have for this offset */
     auto idx = std::upper_bound(m_offsets.begin(), m_offsets.end(), c.offset) - m_offsets.begin();
     if (idx > 0) {
         const Chunk &ex = m_chunks[idx - 1];
@@ -183,7 +183,7 @@ void ChunkStream::add_chunk(Chunk c) {
     int missing = 0;
     for (const Stripe &s : c.stripes) {
         if (!s.dev) {
-            /* beyond-tolerance opt-in: count every missing device; raise past the tolerance unless opted in */
+            /* beyond-tolerance opt-in: count every missing device; throw past the tolerance unless opted in */
             missing++;
             if (missing > tolerated && !is_raid10 && !m_allow_beyond)
                 throw Error("Missing stripe disk for chunk offset " + hex(c.offset) + ": " + std::to_string(s.devid) +
@@ -243,7 +243,7 @@ struct ReadInfo {
     uint64_t stripe_remaining;
 };
 
-/* _get_stripe_read_info (reference: __btrfs_map_block) */
+/* maps a chunk offset to its stripe (reference: __btrfs_map_block) */
 ReadInfo get_stripe_read_info(const Chunk &c, uint64_t offset) {
     ReadInfo r;
     r.stripe_num = offset / c.stripe_length;
@@ -293,10 +293,10 @@ std::string profile_repr(uint64_t type) {
     return "<BTRFS_BLOCK_GROUP." + profile_name(type) + ": " + std::to_string(p) + ">";
 }
 
-/* _read_stripe_beyond_tolerance: a stripe whose device is missing, in a chunk with more
+/* Reads a stripe whose device is missing, in a chunk with more
  * missing devices than its profile tolerates. Bytes only from a genuine surviving copy:
  * RAID1/RAID1C3/RAID1C4/DUP any present stripe (in chunk order), RAID5/6 parity reconstruction
- * (itself raising when too few peers survive), RAID0/SINGLE raise. RAID10 never reaches this
+ * (itself throwing when too few peers survive); RAID0/SINGLE throw. RAID10 never reaches this
  * function: it is read per mirror group (read_mirrored / mirror_unit). */
 std::vector<uint8_t> read_stripe_beyond_tolerance(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx,
                                                   uint64_t stripe_offset, size_t length) {
@@ -354,7 +354,6 @@ std::vector<uint8_t> read_mirrored(const Chunk &c, uint64_t stripe_num, uint64_t
                 reasons);
 }
 
-/* _read_stripe */
 std::vector<uint8_t> read_stripe(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset,
                                  size_t length) {
     if (c.type & BG_RAID10) /* only the copies of this stripe's own mirror group */
@@ -380,7 +379,6 @@ std::vector<uint8_t> read_stripe(const Chunk &c, uint64_t stripe_num, uint64_t s
     return s->dev->read(s->offset + stripe_offset + stripe_num * c.stripe_length, length);
 }
 
-/* _reconstruct_raid56 */
 std::vector<uint8_t> reconstruct_raid56(const Chunk &c, uint64_t row, int missing_idx, uint64_t stripe_offset,
                                         size_t length, const std::vector<int> &extra_missing) {
     const int num_stripes = c.num_stripes;
@@ -418,7 +416,7 @@ std::vector<uint8_t> reconstruct_raid56(const Chunk &c, uint64_t row, int missin
     const bool p_missing = missing_col[data_stripes];
     const bool q_missing = is_raid6 && missing_col[data_stripes + 1];
 
-    /* present_data, read in column order (the dict comprehension's order) */
+    /* the present data columns, read in column order */
     std::vector<std::pair<int, std::vector<uint8_t>>> present_data;
     for (int col = 0; col < data_stripes; col++)
         if (!missing_col[col]) present_data.emplace_back(col, read_physical((int)((row + col) % num_stripes)));
@@ -463,7 +461,7 @@ std::vector<uint8_t> reconstruct_raid56(const Chunk &c, uint64_t row, int missin
     throw Error("Cannot reconstruct chunk offset " + hex(c.offset) + ": too many missing stripes to recover");
 }
 
-/* _probe_unavailable */
+/* the stripes of this row that are missing or do not read whole (except `exclude`) */
 std::vector<int> probe_unavailable(const Chunk &c, uint64_t row, uint64_t stripe_offset, size_t length, int exclude) {
     std::vector<int> bad;
     for (int p = 0; p < (int)c.stripes.size(); p++) {
@@ -488,7 +486,7 @@ std::string short_read_msg(int phys, size_t want, size_t got) {
            std::to_string(got);
 }
 
-/* _rebuild_unit; `first` empty = a formally missing stripe */
+/* `first` empty = a formally missing stripe */
 std::pair<std::vector<uint8_t>, std::string> rebuild_unit(const Chunk &c, uint64_t stripe_num, int phys,
                                                           uint64_t stripe_offset, size_t length,
                                                           const std::string *first) {
@@ -507,7 +505,7 @@ std::pair<std::vector<uint8_t>, std::string> rebuild_unit(const Chunk &c, uint64
     return {reconstruct_raid56(c, stripe_num, phys, stripe_offset, length, extra), detail};
 }
 
-/* _read_unit (RAID5/6 path; the non-RAID5/6 path is mirror_unit below) */
+/* one read unit, RAID5/6 path (the non-RAID5/6 path is mirror_unit below) */
 std::pair<std::vector<uint8_t>, std::optional<std::string>> read_unit_raid56(const Chunk &c, uint64_t stripe_num,
                                                                              uint64_t stripe_idx,
                                                                              uint64_t stripe_offset, size_t length) {
@@ -556,7 +554,7 @@ std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t s
     if (c.beyond_tolerance && !raid10 && !c.stripes[stripe_idx % c.num_stripes].dev)
         /* beyond-tolerance semantics for a missing target in a beyond-tolerance chunk: only a genuine
          * surviving copy (RAID1/RAID1C3/RAID1C4/DUP, chunk order -- the same order copy_order gives them), else
-         * Error. A failed read of that surviving copy is an OSError.
+         * Error. A failed read of that surviving copy is an OsError.
          * RAID10 is not refused here when its mirror partner is present: it is read per mirror group
          * below, whatever the chunk's count of missing devices, and fails only when every copy of
          * the group is absent (or unreadable). */
@@ -581,7 +579,7 @@ std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t s
         }
     }
     if (first.empty()) {
-        if (raid10) /* _read_mirrored's Error: every copy of the mirror group is absent */
+        if (raid10) /* every copy of the mirror group is absent */
             throw Error("No readable copy for chunk offset " + hex(c.offset) + " row " + std::to_string(stripe_num) +
                         ": " + reasons);
         throw Error("no present stripe for chunk offset " + hex(c.offset));
@@ -590,7 +588,7 @@ std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t s
 }
 
 void add_failure(std::vector<Gap> &failures, uint64_t pos, uint64_t length, const std::string &reason) {
-    /* _add_failure: coalesce with an adjacent preceding failure of the same kind */
+    /* coalesce with an adjacent preceding failure of the same kind */
     if (!failures.empty() && failures.back().off + failures.back().len == pos) {
         Gap &prev = failures.back();
         if (starts_with(prev.reason, REBUILD_CSUM_MISMATCH) == starts_with(reason, REBUILD_CSUM_MISMATCH)) {
@@ -624,7 +622,6 @@ void split_span(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t s
     }
 }
 
-/* _read_span_partial */
 void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
                        uint64_t pos, int level) {
     const Chunk &c = x.c;
@@ -663,7 +660,7 @@ void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uin
             data = mirror_unit(c, stripe_num, stripe_idx, stripe_offset, length);
         }
     } catch (const std::exception &e) {
-        /* (Error, OSError): split, or record at the finest size */
+        /* Error or OsError: split, or record at the finest size */
         if (!dynamic_cast<const Error *>(&e) && !dynamic_cast<const OsError *>(&e)) throw;
         if (can_split) {
             split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
@@ -1292,7 +1289,7 @@ Fs::Fs(std::vector<DevicePtr> members, bool allow_missing_beyond_tolerance,
     std::string first_unreadable;
     for (size_t i = 0; i < m_members.size(); i++) {
         auto &d = m_members[i];
-        /* fh.seek(BTRFS_SUPER_INFO_OFFSET); c_btrfs.btrfs_super_block(fh) */
+        /* the superblock at BTRFS_SUPER_INFO_OFFSET */
         std::vector<uint8_t> raw;
         try {
             raw = d->read(0x10000, 4096);
@@ -1333,7 +1330,7 @@ Fs::Fs(std::vector<DevicePtr> members, bool allow_missing_beyond_tolerance,
     for (int i : ms.placed) sb_fhs.push_back(all_sb_fhs[size_t(i)]);
     if (sb_fhs.empty()) throw std::out_of_range("list index out of range (no member placed)");
 
-    /* sorted(sb_fhs, key=generation, reverse=True): stable, so ties keep the caller's order */
+    /* newest generation first; a stable sort, so ties keep the caller's order */
     std::stable_sort(sb_fhs.begin(), sb_fhs.end(),
                      [](const auto &a, const auto &b) { return a.first.generation > b.first.generation; });
     m_sb = sb_fhs[0].first;
@@ -1368,11 +1365,11 @@ Fs::Fs(std::vector<DevicePtr> members, bool allow_missing_beyond_tolerance,
     m_member_set = ms.info;
     m_member_verification = ms.verification;
 
-    /* _open_default_subvolume: root tree DIR_ITEM of ROOT_TREE_DIR_OBJECTID */
+    /* the default subvolume: the root tree's DIR_ITEM of ROOT_TREE_DIR_OBJECTID */
     auto di = find(m_sb.root, ROOT_TREE_DIR_OBJECTID, DIR_ITEM_KEY, std::nullopt);
     if (di.second.size() < 17) throw Error("short root dir item");
     m_default_subvol = le64(di.second.data());
-    /* self.root = self.default_subvolume.root: opens the default subvolume's tree */
+    /* open the default subvolume's tree */
     tree_root(m_default_subvol);
 }
 
@@ -1625,7 +1622,7 @@ std::string block_group_str(uint64_t type) {
 
 std::vector<uint8_t> decode_extent(const std::vector<uint8_t> &buf, uint8_t compression, uint8_t encryption) {
     std::vector<uint8_t> out = buf;
-    if (compression == 1) { /* BTRFS_COMPRESS_ZLIB: zlib.decompress(buf) */
+    if (compression == 1) { /* BTRFS_COMPRESS_ZLIB: one zlib stream */
 #ifdef BTRFS_HAVE_ZLIB
         z_stream zs;
         std::memset(&zs, 0, sizeof(zs));
@@ -1674,7 +1671,7 @@ Inode Fs::root_inode() {
 }
 
 std::vector<Fs::DirEntry> Fs::iterdir(const Inode &dir) {
-    /* cursor.iter(self.inum, BTRFS_DIR_INDEX_KEY, 2, ignore_offset=True) */
+    /* every DIR_INDEX item of the directory, from index 2 on, in index order */
     std::vector<DirEntry> out;
     Cursor cur(*this, dir.tree_root);
     if (cur.search(dir.inum, DIR_INDEX_KEY, 2)) {
@@ -1688,7 +1685,7 @@ std::vector<Fs::DirEntry> Fs::iterdir(const Inode &dir) {
             e.name.assign(reinterpret_cast<const char *>(d.data() + 30), name_len);
             e.ino = Inode{};
             if (loc.type == ROOT_ITEM_KEY) {
-                /* self.btrfs.open_subvolume(objectid, self).root */
+                /* a subvolume entry: open that subvolume's tree */
                 e.ino.subvol = loc.objectid;
                 e.ino.tree_root = tree_root(loc.objectid);
                 e.ino.inum = m_tree_roots[(1ULL << 63) | loc.objectid];
@@ -1716,7 +1713,7 @@ void Fs::load_inode(Inode &ino) {
 }
 
 namespace {
-/* ChunkStream.read (all or nothing): a Gap raises Error with the Gap's reason */
+/* an all-or-nothing chunk-stream read: a Gap throws Error with the Gap's reason */
 std::vector<uint8_t> strict_data(ChunkStream &s, uint64_t off, uint64_t len) {
     PartialRead pr = s.read_partial(off, (size_t)len, false);
     if (!pr.failures.empty()) throw Error(pr.failures.front().reason);
@@ -1726,7 +1723,7 @@ std::vector<uint8_t> strict_data(ChunkStream &s, uint64_t off, uint64_t len) {
 
 std::vector<uint8_t> Fs::read_inode(const Inode &ino) {
     if (!ino.size) return {};
-    /* INode.open(): the first INLINE item returns the decoded inline data */
+    /* the first INLINE item: return the decoded inline data */
     Cursor cur(*this, ino.tree_root);
     if (cur.search(ino.inum, EXTENT_DATA_KEY, 0)) {
         while (cmp_key(cur.key(), ino.inum, EXTENT_DATA_KEY, std::nullopt) == 0) {
@@ -1735,13 +1732,13 @@ std::vector<uint8_t> Fs::read_inode(const Inode &ino) {
             if (d[20] == 0) { /* BTRFS_FILE_EXTENT_INLINE */
                 std::vector<uint8_t> raw(d.begin() + 21, d.end());
                 std::vector<uint8_t> buf = decode_extent(raw, d[16], d[17]);
-                if (buf.size() > ino.size) buf.resize(ino.size); /* BufferedStream(size=self.size) */
+                if (buf.size() > ino.size) buf.resize(ino.size); /* clipped to the inode size */
                 return buf;
             }
             if (!cur.next()) break;
         }
     }
-    /* ExtentStream._read(0, size) */
+    /* otherwise: the extents, from offset 0 to the inode size */
     std::optional<std::vector<Extent>> exts = extents(ino);
     std::vector<uint8_t> out;
     if (!exts) return out;
@@ -1951,7 +1948,7 @@ FileResult list_dir(const Request &req) {
             Json j = Json::object();
             j["name"] = Json(e.name);
             j["inum"] = Json(e.ino.inum);
-            /* INode.is_file(): FT_MAP.get(dir_item type) or S_IFMT(inode.mode) */
+            /* a regular file: from the dir_item type, or, for an unknown type, from S_IFMT(inode.mode) */
             bool regular;
             if (e.dtype == 1) regular = true;
             else if (e.dtype >= 2 && e.dtype <= 7) regular = false;
@@ -2120,7 +2117,7 @@ std::string sha256_hex(const uint8_t *d, size_t n) {
     return s;
 }
 
-/* json.dumps(rec, separators=(",", ":")) of one walk record */
+/* one walk record as compact JSON (no spaces after ',' and ':') */
 std::string compact(const Json &j) {
     if (j.type() == Json::Type::Array) {
         std::string s = "[";

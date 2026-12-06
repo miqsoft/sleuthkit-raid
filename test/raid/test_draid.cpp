@@ -623,7 +623,7 @@ std::map<int, std::shared_ptr<SparseSource>> build(const DraidConfig &cfg, const
         for (const auto &row : compute_block_rows(cfg, blocks[bi].dva_offset, blocks[bi].psize, &perms)) {
             const auto &cols = row.rmap.columns;
             const int ncols = int(cols.size());
-            /* rd = data[abd_offset : abd_offset + data_size]; each column a clipped slice of rd */
+            /* rd = the data_size bytes of data at abd_offset; each column a clipped slice of rd */
             const uint64_t rd_end = std::min<uint64_t>(row.abd_offset + row.data_size, data.size());
             uint64_t pos = row.abd_offset;
             std::map<int, std::vector<uint8_t>> dcol;

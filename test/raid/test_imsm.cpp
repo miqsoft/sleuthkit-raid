@@ -57,7 +57,6 @@ struct MpbOpts {
     bool bad_checksum = false;
 };
 
-/* _mpb_bytes */
 Bytes mpb_bytes(const std::vector<std::string> &serials, const std::vector<uint32_t> &ords, const MpbOpts &o) {
     size_t n = ords.size();
     uint64_t data_disks = o.level == 5 ? n - 1 : n;
@@ -116,7 +115,6 @@ Bytes mpb_bytes(const std::vector<std::string> &serials, const std::vector<uint3
     return buf;
 }
 
-/* _place_mpb */
 void place_mpb(Bytes &image, const Bytes &mpb) {
     size_t size = image.size();
     Bytes anchor(SECTOR, 0);

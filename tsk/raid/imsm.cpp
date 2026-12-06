@@ -164,7 +164,7 @@ std::string py_str_list_repr(const std::vector<std::string> &v) {
 static uint32_t le32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 static uint16_t le16(const uint8_t *p) { return uint16_t(p[0] | p[1] << 8); }
 
-/* LE u32 at buf[off:off+4]: a slice past the end is short (the bytes present; empty -> 0). */
+/* LE u32 at offset off of buf: past the end of buf only the bytes present count (none -> 0). */
 static uint32_t le32_slice(const std::vector<uint8_t> &buf, size_t off) {
     uint32_t v = 0;
     for (size_t k = 0; k < 4 && off + k < buf.size(); ++k)
@@ -172,7 +172,7 @@ static uint32_t le32_slice(const std::vector<uint8_t> &buf, size_t off) {
     return v;
 }
 
-/* a struct at buf[off:off+size]: a short slice raises an EOFError-type error (empty message). */
+/* a struct of `size` bytes at offset off of buf: too few bytes throws an ImsmError typed EOFError (empty message). */
 static const uint8_t *need(const std::vector<uint8_t> &buf, size_t off, size_t size) {
     if (off > buf.size() || buf.size() - off < size)
         throw ImsmError("", "EOFError");

@@ -750,7 +750,7 @@ index 0000000..4f0a859
 +MD_VEC("90", "md-90-2", "None", "7b53af09-6ee5-6ca9-6ae8-99361087e917", 1, 0, 0ULL, 2, 5177344ULL, 0, "read", 5177344ULL, 1688608568894169893ULL, 0, 0ULL, 14695981039346656037ULL, 0, 0ULL, 14695981039346656037ULL)
 diff --git a/test/raid/raidstreams_vectors.inc b/test/raid/raidstreams_vectors.inc
 new file mode 100644
-index 0000000..b8fe885
+index 0000000..855ac33
 --- /dev/null
 +++ b/test/raid/raidstreams_vectors.inc
 @@ -0,0 +1,4669 @@
@@ -3132,7 +3132,7 @@ index 0000000..b8fe885
 +V_READ(395, 196095ULL, 513ULL, 12371946993054912516ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(395, 0, 14695981039346656037ULL, "")
 +V_CASE(396, "raid456", 6, 8, 16384, 4, "102400,102400,102400,102400", 4096, 1027ULL, "2", "", 0ULL, 0, "")
-+V_READ(396, 0ULL, 196608ULL, 12469446113272230589ULL, 2, 16717678306820033366ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 511 of 512 bytes differ)", "")
++V_READ(396, 0ULL, 196608ULL, 12469446113272230589ULL, 2, 3769721768841132037ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 511 of 512 bytes differ)", "")
 +V_READ(396, 1000ULL, 50000ULL, 9438145766302062046ULL, 1, 2489937936015557483ULL, 15384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 1000 +24: 24 of 24 bytes differ)", "")
 +V_READ(396, 49852ULL, 33101ULL, 8126330258700070446ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(396, 196095ULL, 513ULL, 12371946993054912516ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
@@ -3276,8 +3276,8 @@ index 0000000..b8fe885
 +V_READ(419, 294399ULL, 513ULL, 14658250602932618731ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(419, 0, 14695981039346656037ULL, "")
 +V_CASE(420, "raid456", 6, 8, 16384, 5, "102400,102400,102400,102400,102400", 4096, 1028ULL, "2", "", 0ULL, 0, "")
-+V_READ(420, 0ULL, 294912ULL, 5877801813476051888ULL, 4, 4612264753220476618ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 508 of 512 bytes differ)", "")
-+V_READ(420, 1000ULL, 50000ULL, 12965124163418115424ULL, 1, 14071491300862714904ULL, 15384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 1000 +24: 23 of 24 bytes differ)", "")
++V_READ(420, 0ULL, 294912ULL, 5877801813476051888ULL, 4, 7530540772297321468ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 509 of 512 bytes differ)", "")
++V_READ(420, 1000ULL, 50000ULL, 12965124163418115424ULL, 1, 2489937936015557483ULL, 15384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 1000 +24: 24 of 24 bytes differ)", "")
 +V_READ(420, 49852ULL, 33101ULL, 16832748847763190280ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(420, 294399ULL, 513ULL, 14658250602932618731ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(420, 0, 14695981039346656037ULL, "")
@@ -3294,7 +3294,7 @@ index 0000000..b8fe885
 +V_READ(422, 294399ULL, 513ULL, 12003622421318940886ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(422, 5, 4014175567632039418ULL, "disk 2 missing and 3 > max_degraded=2 missing")
 +V_CASE(423, "raid456", 6, 8, 16384, 5, "102400,102400,102400,102400,102400", 4096, 2028ULL, "1", "", 0ULL, 0, "")
-+V_READ(423, 0ULL, 294912ULL, 16686054390927711276ULL, 3, 4574516676478613088ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 32768 +512: 508 of 512 bytes differ)", "")
++V_READ(423, 0ULL, 294912ULL, 16686054390927711276ULL, 3, 13369635489032146361ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 32768 +512: 509 of 512 bytes differ)", "")
 +V_READ(423, 1000ULL, 50000ULL, 7496531260146897756ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(423, 49852ULL, 33101ULL, 9562150697009716638ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(423, 294399ULL, 513ULL, 12939694649279193960ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
@@ -3390,9 +3390,9 @@ index 0000000..b8fe885
 +V_READ(438, 196095ULL, 513ULL, 9655230792922762078ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(438, 0, 14695981039346656037ULL, "")
 +V_CASE(439, "raid456", 6, 9, 16384, 4, "102400,102400,102400,102400", 4096, 1029ULL, "2", "", 0ULL, 0, "")
-+V_READ(439, 0ULL, 196608ULL, 5580587279474782ULL, 2, 4724611119187449313ULL, 32768ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 510 of 512 bytes differ)", "")
++V_READ(439, 0ULL, 196608ULL, 5580587279474782ULL, 2, 14661269645705951898ULL, 32768ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 511 of 512 bytes differ)", "")
 +V_READ(439, 1000ULL, 50000ULL, 14897326776941951608ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
-+V_READ(439, 49852ULL, 33101ULL, 233354904222223141ULL, 1, 6671815808170524165ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 510 of 512 bytes differ)", "")
++V_READ(439, 49852ULL, 33101ULL, 233354904222223141ULL, 1, 1173028272439873878ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 511 of 512 bytes differ)", "")
 +V_READ(439, 196095ULL, 513ULL, 9655230792922762078ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(439, 0, 14695981039346656037ULL, "")
 +V_CASE(440, "raid456", 6, 9, 16384, 4, "102400,102400,102400,102400", 4096, 29ULL, "0,1,2", "", 0ULL, 1, "")
@@ -3408,7 +3408,7 @@ index 0000000..b8fe885
 +V_READ(441, 196095ULL, 513ULL, 303996237147495356ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(441, 3, 7670555753191440408ULL, "disk 0 missing and 3 > max_degraded=2 missing; disk 1 missing and 3 > max_degraded=2 missing")
 +V_CASE(442, "raid456", 6, 9, 16384, 4, "102400,102400,102400,102400", 4096, 2029ULL, "1", "", 0ULL, 0, "")
-+V_READ(442, 0ULL, 196608ULL, 6121774860256340772ULL, 3, 16791437858557593878ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 511 of 512 bytes differ)", "")
++V_READ(442, 0ULL, 196608ULL, 6121774860256340772ULL, 3, 16410792522072164210ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 511 of 512 bytes differ)", "")
 +V_READ(442, 1000ULL, 50000ULL, 6791498622188706758ULL, 1, 3579001711530656440ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 511 of 512 bytes differ)", "")
 +V_READ(442, 49852ULL, 33101ULL, 16263734188102234560ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(442, 196095ULL, 513ULL, 1639448941795737248ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
@@ -3534,7 +3534,7 @@ index 0000000..b8fe885
 +V_READ(462, 294399ULL, 513ULL, 1348368725357231769ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(462, 0, 14695981039346656037ULL, "")
 +V_CASE(463, "raid456", 6, 9, 16384, 5, "102400,102400,102400,102400,102400", 4096, 1030ULL, "2", "", 0ULL, 0, "")
-+V_READ(463, 0ULL, 294912ULL, 13735022246881773912ULL, 4, 1605894062467737849ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 512 of 512 bytes differ)", "")
++V_READ(463, 0ULL, 294912ULL, 13735022246881773912ULL, 4, 10598592076336169835ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 512 of 512 bytes differ)", "")
 +V_READ(463, 1000ULL, 50000ULL, 4704306745663031550ULL, 1, 17734271911281711634ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 512 of 512 bytes differ)", "")
 +V_READ(463, 49852ULL, 33101ULL, 7297445830379682567ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(463, 294399ULL, 513ULL, 9102597485355773919ULL, 1, 5608637290935019348ULL, 513ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 97791 +513: 510 of 513 bytes differ)", "")
@@ -3552,7 +3552,7 @@ index 0000000..b8fe885
 +V_READ(465, 294399ULL, 513ULL, 9102597485355773919ULL, 1, 14707484771264135505ULL, 513ULL, 0, 14695981039346656037ULL, 0ULL, "Unable to reconstruct disk 2 of RAID6 set u (t) at device offset 97791 (+513): 3 members unavailable at this position ([0, 1, 2]), tolerance is 2", "")
 +V_PRED(465, 5, 10020791749778988499ULL, "disk 0 missing and 3 > max_degraded=2 missing; disk 1 missing and 3 > max_degraded=2 missing; disk 2 missing and 3 > max_degraded=2 missing")
 +V_CASE(466, "raid456", 6, 9, 16384, 5, "102400,102400,102400,102400,102400", 4096, 2030ULL, "1", "", 0ULL, 0, "")
-+V_READ(466, 0ULL, 294912ULL, 13796803311686319881ULL, 4, 3495421698983198530ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 508 of 512 bytes differ)", "")
++V_READ(466, 0ULL, 294912ULL, 13796803311686319881ULL, 4, 1809624804866813268ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 508 of 512 bytes differ)", "")
 +V_READ(466, 1000ULL, 50000ULL, 4471229613651199129ULL, 1, 13427514623633751650ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 508 of 512 bytes differ)", "")
 +V_READ(466, 49852ULL, 33101ULL, 4169478820566710875ULL, 1, 11813675716831285985ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 16384 +512: 511 of 512 bytes differ)", "")
 +V_READ(466, 294399ULL, 513ULL, 11753157157973313884ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
@@ -3648,9 +3648,9 @@ index 0000000..b8fe885
 +V_READ(481, 196095ULL, 513ULL, 1434201505873526218ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(481, 0, 14695981039346656037ULL, "")
 +V_CASE(482, "raid456", 6, 10, 16384, 4, "102400,102400,102400,102400", 4096, 1031ULL, "2", "", 0ULL, 0, "")
-+V_READ(482, 0ULL, 196608ULL, 4622692415937586875ULL, 2, 4724611119187449313ULL, 32768ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 510 of 512 bytes differ)", "")
++V_READ(482, 0ULL, 196608ULL, 4622692415937586875ULL, 2, 228600222559537285ULL, 32768ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 509 of 512 bytes differ)", "")
 +V_READ(482, 1000ULL, 50000ULL, 18132389778985911296ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
-+V_READ(482, 49852ULL, 33101ULL, 10194861723625906862ULL, 1, 6671815808170524165ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 510 of 512 bytes differ)", "")
++V_READ(482, 49852ULL, 33101ULL, 10194861723625906862ULL, 1, 14495351461845301175ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 32768 +512: 509 of 512 bytes differ)", "")
 +V_READ(482, 196095ULL, 513ULL, 1434201505873526218ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(482, 0, 14695981039346656037ULL, "")
 +V_CASE(483, "raid456", 6, 10, 16384, 4, "102400,102400,102400,102400", 4096, 31ULL, "0,1,2", "", 0ULL, 1, "")
@@ -3666,7 +3666,7 @@ index 0000000..b8fe885
 +V_READ(484, 196095ULL, 513ULL, 9102597485355773919ULL, 1, 10907573949238589483ULL, 513ULL, 0, 14695981039346656037ULL, 0ULL, "Unable to reconstruct disk 0 of RAID6 set u (t) at device offset 97791 (+513): 3 members unavailable at this position ([0, 1, 2]), tolerance is 2", "")
 +V_PRED(484, 4, 16331909356480592658ULL, "disk 0 missing and 3 > max_degraded=2 missing; disk 1 missing and 3 > max_degraded=2 missing")
 +V_CASE(485, "raid456", 6, 10, 16384, 4, "102400,102400,102400,102400", 4096, 2031ULL, "1", "", 0ULL, 0, "")
-+V_READ(485, 0ULL, 196608ULL, 4289583403239306931ULL, 3, 15512217071243764740ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 510 of 512 bytes differ)", "")
++V_READ(485, 0ULL, 196608ULL, 4289583403239306931ULL, 3, 2729535402814503880ULL, 49152ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 510 of 512 bytes differ)", "")
 +V_READ(485, 1000ULL, 50000ULL, 15402487122420371695ULL, 1, 7138808077978961487ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 510 of 512 bytes differ)", "")
 +V_READ(485, 49852ULL, 33101ULL, 17102101964593127866ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(485, 196095ULL, 513ULL, 7244011543659872038ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
@@ -3792,7 +3792,7 @@ index 0000000..b8fe885
 +V_READ(505, 294399ULL, 513ULL, 6097198490996847373ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(505, 0, 14695981039346656037ULL, "")
 +V_CASE(506, "raid456", 6, 10, 16384, 5, "102400,102400,102400,102400,102400", 4096, 1032ULL, "2", "", 0ULL, 0, "")
-+V_READ(506, 0ULL, 294912ULL, 6669231966236727120ULL, 4, 3591314637928336768ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 511 of 512 bytes differ)", "")
++V_READ(506, 0ULL, 294912ULL, 6669231966236727120ULL, 4, 7834217203374907944ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 511 of 512 bytes differ)", "")
 +V_READ(506, 1000ULL, 50000ULL, 175961966470411346ULL, 1, 4843393446325666027ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 0 +512: 511 of 512 bytes differ)", "")
 +V_READ(506, 49852ULL, 33101ULL, 3674031401350236056ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_READ(506, 294399ULL, 513ULL, 9102597485355773919ULL, 1, 163854583516844527ULL, 513ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 2, device offset 97791 +513: 511 of 513 bytes differ)", "")
@@ -3810,9 +3810,9 @@ index 0000000..b8fe885
 +V_READ(508, 294399ULL, 513ULL, 9102597485355773919ULL, 1, 14707484771264135505ULL, 513ULL, 0, 14695981039346656037ULL, 0ULL, "Unable to reconstruct disk 2 of RAID6 set u (t) at device offset 97791 (+513): 3 members unavailable at this position ([0, 1, 2]), tolerance is 2", "")
 +V_PRED(508, 5, 12518063394395225547ULL, "disk 0 missing and 3 > max_degraded=2 missing; disk 1 missing and 3 > max_degraded=2 missing; disk 2 missing and 3 > max_degraded=2 missing")
 +V_CASE(509, "raid456", 6, 10, 16384, 5, "102400,102400,102400,102400,102400", 4096, 2032ULL, "1", "", 0ULL, 0, "")
-+V_READ(509, 0ULL, 294912ULL, 10065744197560439914ULL, 4, 4363637268833600206ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 511 of 512 bytes differ)", "")
++V_READ(509, 0ULL, 294912ULL, 10065744197560439914ULL, 4, 6172711723836070168ULL, 65536ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 511 of 512 bytes differ)", "")
 +V_READ(509, 1000ULL, 50000ULL, 16801808782107836490ULL, 1, 3579001711530656440ULL, 16384ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 0 +512: 511 of 512 bytes differ)", "")
-+V_READ(509, 49852ULL, 33101ULL, 1489619280845401425ULL, 1, 12026969994551596264ULL, 1033ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 16384 +1033: 1032 of 1033 bytes differ)", "")
++V_READ(509, 49852ULL, 33101ULL, 1489619280845401425ULL, 1, 9161350694412968780ULL, 1033ULL, 0, 14695981039346656037ULL, 0ULL, "parity_inconsistent: P and Q rebuilds disagree (disk 1, device offset 16384 +1033: 1025 of 1033 bytes differ)", "")
 +V_READ(509, 294399ULL, 513ULL, 8211743147636181270ULL, 0, 14695981039346656037ULL, 0ULL, 0, 14695981039346656037ULL, 0ULL, "", "")
 +V_PRED(509, 0, 14695981039346656037ULL, "")
 +V_CASE(510, "raid456", 6, 16, 16384, 4, "102400,102400,102400,102400", 4096, 33ULL, "", "", 0ULL, 1, "")
@@ -5425,7 +5425,7 @@ index 0000000..b8fe885
 +V_PRED(777, 2, 9702061931657977966ULL, "disk 0 missing from disk_map")
 diff --git a/test/raid/test_btrfs.cpp b/test/raid/test_btrfs.cpp
 new file mode 100644
-index 0000000..03c03f9
+index 0000000..2bd22e1
 --- /dev/null
 +++ b/test/raid/test_btrfs.cpp
 @@ -0,0 +1,1384 @@
@@ -5775,7 +5775,7 @@ index 0000000..03c03f9
 +        CHECK(pr.recovered.empty() == !c.rebuilt);
 +        for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
 +    }
-+    /* beyond tolerance: ChunkStream.add raises */
++    /* beyond tolerance: ChunkStream.add throws */
 +    struct B {
 +        uint64_t t;
 +        int n;
@@ -6815,7 +6815,7 @@ index 0000000..03c03f9
 +}
 diff --git a/test/raid/test_core.cpp b/test/raid/test_core.cpp
 new file mode 100644
-index 0000000..1d810b9
+index 0000000..396e32e
 --- /dev/null
 +++ b/test/raid/test_core.cpp
 @@ -0,0 +1,871 @@
@@ -6959,7 +6959,7 @@ index 0000000..1d810b9
 +}
 +
 +TEST_CASE("merge_any is the final merge of a file's ranges", "[core]") {
-+    /* list sort of [off, len, reason]; only EXACT adjacency merges (overlaps do not); the
++    /* sorted by (off, len, reason); only EXACT adjacency merges (overlaps do not); the
 +     * first reason is kept */
 +    auto m = merge_any({Gap{10, 5, "b"}, Gap{0, 10, "z"}, Gap{15, 5, "a"}, Gap{18, 4, "c"}, Gap{0, 3, "y"}});
 +    REQUIRE(m.size() == 3);
@@ -7600,7 +7600,7 @@ index 0000000..1d810b9
 +    CHECK(mf[0][1].as_uint() == 4096);
 +    CHECK(mf[0][2].as_string() == "mapfile: '-' bad-sector at member offset 66048");
 +    CHECK(std::string(tsk_error_get()).find("unrecoverable") != std::string::npos);
-+    /* clipped at the image end, as StrictPartialView.read */
++    /* clipped at the image end */
 +    CHECK(tsk_img_read(ii, buf.size() - 100, out, 4096) == 100);
 +    tsk_img_close(ii);
 +}
@@ -8525,7 +8525,7 @@ index 0000000..9b91440
 +}
 diff --git a/test/raid/test_draid.cpp b/test/raid/test_draid.cpp
 new file mode 100644
-index 0000000..c9ec4a2
+index 0000000..0155a67
 --- /dev/null
 +++ b/test/raid/test_draid.cpp
 @@ -0,0 +1,1283 @@
@@ -9154,7 +9154,7 @@ index 0000000..c9ec4a2
 +        for (const auto &row : compute_block_rows(cfg, blocks[bi].dva_offset, blocks[bi].psize, &perms)) {
 +            const auto &cols = row.rmap.columns;
 +            const int ncols = int(cols.size());
-+            /* rd = data[abd_offset : abd_offset + data_size]; each column a clipped slice of rd */
++            /* rd = the data_size bytes of data at abd_offset; each column a clipped slice of rd */
 +            const uint64_t rd_end = std::min<uint64_t>(row.abd_offset + row.data_size, data.size());
 +            uint64_t pos = row.abd_offset;
 +            std::map<int, std::vector<uint8_t>> dcol;
@@ -10089,10 +10089,10 @@ index 0000000..22f557d
 +}
 diff --git a/test/raid/test_imsm.cpp b/test/raid/test_imsm.cpp
 new file mode 100644
-index 0000000..7323240
+index 0000000..5e25a6d
 --- /dev/null
 +++ b/test/raid/test_imsm.cpp
-@@ -0,0 +1,1081 @@
+@@ -0,0 +1,1079 @@
 +/* imsm backend unit tests.
 + *
 + * Synthetic arrays built in
@@ -10152,7 +10152,6 @@ index 0000000..7323240
 +    bool bad_checksum = false;
 +};
 +
-+/* _mpb_bytes */
 +Bytes mpb_bytes(const std::vector<std::string> &serials, const std::vector<uint32_t> &ords, const MpbOpts &o) {
 +    size_t n = ords.size();
 +    uint64_t data_disks = o.level == 5 ? n - 1 : n;
@@ -10211,7 +10210,6 @@ index 0000000..7323240
 +    return buf;
 +}
 +
-+/* _place_mpb */
 +void place_mpb(Bytes &image, const Bytes &mpb) {
 +    size_t size = image.size();
 +    Bytes anchor(SECTOR, 0);
@@ -12681,7 +12679,7 @@ index 0000000..ae3e4b4
 +}
 diff --git a/test/raid/test_mix.cpp b/test/raid/test_mix.cpp
 new file mode 100644
-index 0000000..1b4b3ff
+index 0000000..4dff45c
 --- /dev/null
 +++ b/test/raid/test_mix.cpp
 @@ -0,0 +1,885 @@
@@ -12983,7 +12981,7 @@ index 0000000..1b4b3ff
 +    CHECK(dg.meta.at("parity_sample").at("verdict").as_string() == "not_checkable(roles missing: [1])");
 +    CHECK(dg.meta.at("parity_sample").at("sampled").is_null());
 +
-+    /* an input without an md superblock (MD(..., tolerate_unlabeled=True)): unlabeled, never read */
++    /* an input without an md superblock (tolerant member-set mode): unlabeled, never read */
 +    std::string blank = tf.add(tmpdir() + "/mix_md_blank.bin", std::vector<uint8_t>(CHUNK * ROWS + 8192, 0));
 +    VolumeHandle ub = md_open_volume(md_request({p.A[0], blank, p.A[2]}));
 +    REQUIRE(ub.meta.at("excluded_inputs").size() == 1);
@@ -13388,7 +13386,7 @@ index 0000000..1b4b3ff
 +    VolumeHandle sel = snapraid_open_volume(rq);
 +    CHECK(sel.meta.at("excluded_inputs")[0][0].as_int() == 4);
 +    CHECK(sel.meta.at("excluded_inputs")[0][1].as_string().rfind("other_configuration(snapraid:", 0) == 0);
-+    CHECK(sel.meta.at("member_identity")[3].at("slot").as_int() == 3); /* parity: len(disks) + 0 */
++    CHECK(sel.meta.at("member_identity")[3].at("slot").as_int() == 3); /* parity: number of data disks + 0 */
 +
 +    /* a parity candidate matched by file name only (its ext4 UUID is not the ParitySplit uuid):
 +     * a sparse copy of the parity disk with s_uuid patched (superblock at 1024, s_uuid at +0x68) */
@@ -13572,10 +13570,10 @@ index 0000000..1b4b3ff
 +}
 diff --git a/test/raid/test_raidstreams.cpp b/test/raid/test_raidstreams.cpp
 new file mode 100644
-index 0000000..8f2da49
+index 0000000..4b9deae
 --- /dev/null
 +++ b/test/raid/test_raidstreams.cpp
-@@ -0,0 +1,701 @@
+@@ -0,0 +1,713 @@
 +/* Block-RAID stream unit tests ([raidstreams]).
 + *
 + * Reference vectors: raidstreams_vectors.inc, generated by gen_raidstreams_vectors.py with our
@@ -13745,7 +13743,8 @@ index 0000000..8f2da49
 +            auto in = s.stripe_read_info((row * dd + slot) * c.chunk);
 +            const uint8_t *blk = members[in.dd].data() + c.data_offset + row * ck;
 +            gf::xor_acc(p.data(), blk, ck);
-+            gf::mul_acc(q.data(), blk, ck, gf::pow_g(static_cast<int>(slot)));
++            /* DDF layouts: the Q coefficient is the physical disk index */
++            gf::mul_acc(q.data(), blk, ck, gf::pow_g(in.ddf_layout ? in.dd : static_cast<int>(slot)));
 +            pd = in.pd;
 +            qd = in.qd;
 +        }
@@ -14043,6 +14042,17 @@ index 0000000..8f2da49
 +        FAIL("expected a refusal");
 +    } catch (const Refusal &e) {
 +        CHECK(std::string(e.what()).rfind("Disks in RAID5 set u (t) have inconsistent claimed sizes: {0: 98304, 1: 97792, 2: 98304}", 0) == 0);
++    }
++    /* one member image longer than the others (trailing space, e.g. a larger disk): opens and reads the same */
++    {
++        VirtualDisk longer = b.vd;
++        std::vector<uint8_t> ext(b.members[2]);
++        ext.resize(ext.size() + 1024 * 1024, 0);
++        longer.disk_map[2].dev = std::make_shared<BufferSource>(ext);
++        PartialRead want = open_stream(b.vd)->read_partial(0, b.vd.size);
++        PartialRead got = open_stream(longer)->read_partial(0, longer.size);
++        CHECK(got.data == want.data);
++        CHECK(got.failures.empty());
 +    }
 +    /* a single present member past its end: the reads past the image are short on every member */
 +    VirtualDisk big = b.vd;
@@ -18985,7 +18995,7 @@ index 0000000..f1a6c35
 +}
 diff --git a/tools/raidtools/tsk_raidread.cpp b/tools/raidtools/tsk_raidread.cpp
 new file mode 100644
-index 0000000..5b4304e
+index 0000000..21220fd
 --- /dev/null
 +++ b/tools/raidtools/tsk_raidread.cpp
 @@ -0,0 +1,570 @@
@@ -19463,7 +19473,7 @@ index 0000000..5b4304e
 +                                     std::to_string(n) + "-byte window at " + std::to_string(pos));
 +        failures_raw += res.failures.size();
 +        recovered_raw += res.recovered.size();
-+        /* failures = _merge_ranges(failures + list(res.failures)), window by window, as the volume reader */
++        /* each window's failures merged into the running list, window by window, as the volume reader does */
 +        failures.insert(failures.end(), res.failures.begin(), res.failures.end());
 +        failures = merge(std::move(failures));
 +        for (const auto &r : res.recovered)
@@ -31200,7 +31210,7 @@ index 0000000..a832572
 +} // namespace tsk_raid
 diff --git a/tsk/raid/btrfs_chunk.hpp b/tsk/raid/btrfs_chunk.hpp
 new file mode 100644
-index 0000000..6b44133
+index 0000000..104443f
 --- /dev/null
 +++ b/tsk/raid/btrfs_chunk.hpp
 @@ -0,0 +1,383 @@
@@ -31217,11 +31227,11 @@ index 0000000..6b44133
 + *
 + * Member reads have these semantics (a member image opened read-only, with an optional ddrescue
 + * mapfile):
-+ *   - a read overlapping any range the member's ddrescue mapfile does not mark finished raises
-+ *     (here: OsError) with the message
++ *   - a read overlapping any range the member's ddrescue mapfile does not mark finished throws
++ *     OsError with the message
 + *     "simulated bad sector: read [s:e) overlaps [bs:be)";
 + *   - a read past the end of the image is SHORT (fewer bytes), not an error;
-+ *   - any other unreadable byte (an I/O error of the image itself) raises OsError(reason).
++ *   - any other unreadable byte (an I/O error of the image itself) throws OsError(reason).
 + */
 +#ifndef TSK_RAID_BTRFS_CHUNK_HPP
 +#define TSK_RAID_BTRFS_CHUNK_HPP
@@ -31296,7 +31306,7 @@ index 0000000..6b44133
 +class Device {
 +  public:
 +    explicit Device(SourcePtr src, std::string name = "");
-+    /* fh.seek(off); fh.read(len): the bytes (short at the end of the image), or throws OsError */
++    /* len bytes at off (short at the end of the image), or throws OsError */
 +    std::vector<uint8_t> read(uint64_t off, size_t len) const;
 +    const std::string &name() const { return m_name; }
 +    SourcePtr source() const { return m_src; }
@@ -31326,7 +31336,7 @@ index 0000000..6b44133
 +    std::vector<Stripe> stripes;
 +    /* beyond_tolerance (an examiner's opt-in): more of this chunk's devices
 +     * are missing than its profile tolerates. Only ever set when the stream was opened with
-+     * allow_missing_beyond_tolerance; a stripe of such a chunk with no surviving copy raises Error
++     * allow_missing_beyond_tolerance; a stripe of such a chunk with no surviving copy throws Error
 +     * on read (a Gap in read_partial) instead of being substituted. */
 +    bool beyond_tolerance = false;
 +};
@@ -31335,7 +31345,7 @@ index 0000000..6b44133
 + * profile combination */
 +void raid_attributes(uint64_t type, int &ncopies, int &nparity, int &tolerated);
 +
-+/* The csum-tree side ChunkStream._verify_rebuilt calls into (Btrfs.verify_data_sector etc.). */
++/* The csum-tree checks ChunkStream uses to verify rebuilt sectors (verify_data_sector etc.). */
 +class CsumVerifier {
 +  public:
 +    virtual ~CsumVerifier() = default;
@@ -31354,7 +31364,7 @@ index 0000000..6b44133
 +class ChunkStream : public Source {
 +  public:
 +    ChunkStream() = default;
-+    /* ChunkStream.add: `item` is the raw btrfs_chunk (48 + 32 * num_stripes bytes); devices by
++    /* `item` is the raw btrfs_chunk (48 + 32 * num_stripes bytes); devices by
 +     * devid. Throws Error "Missing stripe disk for chunk offset ..." beyond tolerance. */
 +    void add(uint64_t offset, const uint8_t *item, size_t item_len, const std::map<uint64_t, DevicePtr> &devices);
 +    /* Add an already-built chunk (unit tests: synthetic chunk layouts). Same tolerance check. */
@@ -31500,27 +31510,27 @@ index 0000000..6b44133
 +    const std::map<uint64_t, DevicePtr> &devices() const { return m_devices; }
 +    uint64_t default_subvolume() const { return m_default_subvol; }
 +
-+    /* Btrfs.get(path) */
++    /* path lookup: the inode at `path` */
 +    Inode get(const std::string &path);
 +    /* the inode's extents; nullopt for inline data or a size-0 inode */
 +    std::optional<std::vector<Extent>> extents(const Inode &ino);
 +
 +    /* tree access */
 +    NodeP read_node(uint64_t address);
-+    uint64_t tree_root(uint64_t objectid); /* Btrfs._open_tree(objectid).root_offset */
++    uint64_t tree_root(uint64_t objectid); /* the root node address of tree `objectid` */
 +    /* exact-key lookup: throws std::out_of_range when absent */
 +    std::pair<Key, std::vector<uint8_t>> find(uint64_t root, std::optional<uint64_t> objectid,
 +                                              std::optional<uint8_t> type, std::optional<uint64_t> offset);
 +
-+    /* CsumVerifier (Btrfs.data_csum / verify_data_sector / csum_unverified_reason) */
++    /* CsumVerifier, and the data checksum lookup behind it */
 +    uint32_t sector_size() const override { return m_sb.sectorsize; }
 +    std::optional<bool> verify_data_sector(uint64_t logical, const uint8_t *data, size_t len) override;
 +    std::string csum_unverified_reason(uint64_t logical) override;
 +    std::optional<std::vector<uint8_t>> data_csum(uint64_t logical);
 +
-+    /* Btrfs.root: the default subvolume's root directory (size/mode not loaded) */
++    /* the default subvolume's root directory (size/mode not loaded) */
 +    Inode root_inode();
-+    /* INode.iterdir() without "." and "..", in DIR_INDEX order. Each entry's Inode carries only
++    /* a directory's entries without "." and "..", in DIR_INDEX order. Each entry's Inode carries only
 +     * tree_root / subvol / inum (the inode item itself is read later, on demand);
 +     * dtype is the dir_item type (BTRFS_FT_*; 2 for a subvolume root). */
 +    struct DirEntry {
@@ -31529,13 +31539,13 @@ index 0000000..6b44133
 +        uint8_t dtype;
 +    };
 +    std::vector<DirEntry> iterdir(const Inode &dir);
-+    /* INode.inode: the inode item -> ino.size / ino.mode (throws as BTree.find) */
++    /* reads the inode item into ino.size / ino.mode (throws as find does) */
 +    void load_inode(Inode &ino);
-+    /* INode.open().read(size): the inline item decoded, or the ExtentStream (sparse zeros,
-+     * compressed extents decoded); every data read is strict (a Gap raises Error(reason)). */
++    /* the file's bytes: the inline item decoded, or the extents read in order (sparse zeros,
++     * compressed extents decoded); every data read is strict (a Gap throws Error(reason)). */
 +    std::vector<uint8_t> read_inode(const Inode &ino);
 +
-+    /* [[off, len, reason]] of every metadata read that had a Gap (StrictPartialView's list) */
++    /* [[off, len, reason]] of every metadata read that had a Gap */
 +    const std::vector<Gap> &metadata_failures() const { return m_meta_failures; }
 +
 +    /* the member-set identity (its meta keys) and, per placed input, how its
@@ -31563,7 +31573,7 @@ index 0000000..6b44133
 +    std::map<uint64_t, uint64_t> m_tree_roots;
 +    uint64_t m_default_subvol = 0;
 +    std::vector<Gap> m_meta_failures;
-+    /* _csum_item_cache: (first, n, item_bytes) */
++    /* csum item cache: (first, n, item bytes) */
 +    bool m_csum_cache_valid = false;
 +    uint64_t m_csum_first = 0, m_csum_n = 0;
 +    std::vector<uint8_t> m_csum_bytes;
@@ -31573,9 +31583,9 @@ index 0000000..6b44133
 + * stands for (Error, OSError, KeyError, NotImplementedError,
 + * ValueError, zlib's error; anything else RuntimeError) */
 +std::string py_exc(const std::exception &e);
-+/* str(BTRFS_BLOCK_GROUP(type)), e.g. "BTRFS_BLOCK_GROUP.DATA|RAID0" */
++/* the block-group type flags as text, e.g. "BTRFS_BLOCK_GROUP.DATA|RAID0" */
 +std::string block_group_str(uint64_t type);
-+/* decode one extent (zlib supported; LZO / ZSTD raise NotImplemented: not implemented) */
++/* decode one extent (zlib supported; LZO / ZSTD throw NotImplemented: not implemented) */
 +std::vector<uint8_t> decode_extent(const std::vector<uint8_t> &buf, uint8_t compression, uint8_t encryption);
 +
 +/* crc32c (Castagnoli, init ~0, final ~) */
@@ -31589,10 +31599,10 @@ index 0000000..6b44133
 +#endif
 diff --git a/tsk/raid/btrfs_raid.cpp b/tsk/raid/btrfs_raid.cpp
 new file mode 100644
-index 0000000..a620502
+index 0000000..c538a7c
 --- /dev/null
 +++ b/tsk/raid/btrfs_raid.cpp
-@@ -0,0 +1,2302 @@
+@@ -0,0 +1,2299 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -31737,7 +31747,7 @@ index 0000000..a620502
 +std::vector<uint8_t> Device::read(uint64_t off, size_t len) const {
 +    if (len == 0) return {};
 +    if (m_member) {
-+        /* badrange.FlakyFile.read: the first (lowest) mapfile range overlapping [start, end) */
++        /* the first (lowest) mapfile range overlapping [start, end) */
 +        const auto &bad = m_member->bad_ranges();
 +        auto it = std::upper_bound(bad.begin(), bad.end(), off,
 +                                   [](uint64_t o, const MapRange &r) { return o < r.off + r.len; });
@@ -31760,7 +31770,7 @@ index 0000000..a620502
 +/* ---------------------------------------------------------------------------- ChunkStream */
 +
 +void ChunkStream::add_chunk(Chunk c) {
-+    /* ChunkStream.add: skip a chunk we already have for this offset */
++    /* skip a chunk we already have for this offset */
 +    auto idx = std::upper_bound(m_offsets.begin(), m_offsets.end(), c.offset) - m_offsets.begin();
 +    if (idx > 0) {
 +        const Chunk &ex = m_chunks[idx - 1];
@@ -31778,7 +31788,7 @@ index 0000000..a620502
 +    int missing = 0;
 +    for (const Stripe &s : c.stripes) {
 +        if (!s.dev) {
-+            /* beyond-tolerance opt-in: count every missing device; raise past the tolerance unless opted in */
++            /* beyond-tolerance opt-in: count every missing device; throw past the tolerance unless opted in */
 +            missing++;
 +            if (missing > tolerated && !is_raid10 && !m_allow_beyond)
 +                throw Error("Missing stripe disk for chunk offset " + hex(c.offset) + ": " + std::to_string(s.devid) +
@@ -31838,7 +31848,7 @@ index 0000000..a620502
 +    uint64_t stripe_remaining;
 +};
 +
-+/* _get_stripe_read_info (reference: __btrfs_map_block) */
++/* maps a chunk offset to its stripe (reference: __btrfs_map_block) */
 +ReadInfo get_stripe_read_info(const Chunk &c, uint64_t offset) {
 +    ReadInfo r;
 +    r.stripe_num = offset / c.stripe_length;
@@ -31888,10 +31898,10 @@ index 0000000..a620502
 +    return "<BTRFS_BLOCK_GROUP." + profile_name(type) + ": " + std::to_string(p) + ">";
 +}
 +
-+/* _read_stripe_beyond_tolerance: a stripe whose device is missing, in a chunk with more
++/* Reads a stripe whose device is missing, in a chunk with more
 + * missing devices than its profile tolerates. Bytes only from a genuine surviving copy:
 + * RAID1/RAID1C3/RAID1C4/DUP any present stripe (in chunk order), RAID5/6 parity reconstruction
-+ * (itself raising when too few peers survive), RAID0/SINGLE raise. RAID10 never reaches this
++ * (itself throwing when too few peers survive); RAID0/SINGLE throw. RAID10 never reaches this
 + * function: it is read per mirror group (read_mirrored / mirror_unit). */
 +std::vector<uint8_t> read_stripe_beyond_tolerance(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx,
 +                                                  uint64_t stripe_offset, size_t length) {
@@ -31949,7 +31959,6 @@ index 0000000..a620502
 +                reasons);
 +}
 +
-+/* _read_stripe */
 +std::vector<uint8_t> read_stripe(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset,
 +                                 size_t length) {
 +    if (c.type & BG_RAID10) /* only the copies of this stripe's own mirror group */
@@ -31975,7 +31984,6 @@ index 0000000..a620502
 +    return s->dev->read(s->offset + stripe_offset + stripe_num * c.stripe_length, length);
 +}
 +
-+/* _reconstruct_raid56 */
 +std::vector<uint8_t> reconstruct_raid56(const Chunk &c, uint64_t row, int missing_idx, uint64_t stripe_offset,
 +                                        size_t length, const std::vector<int> &extra_missing) {
 +    const int num_stripes = c.num_stripes;
@@ -32013,7 +32021,7 @@ index 0000000..a620502
 +    const bool p_missing = missing_col[data_stripes];
 +    const bool q_missing = is_raid6 && missing_col[data_stripes + 1];
 +
-+    /* present_data, read in column order (the dict comprehension's order) */
++    /* the present data columns, read in column order */
 +    std::vector<std::pair<int, std::vector<uint8_t>>> present_data;
 +    for (int col = 0; col < data_stripes; col++)
 +        if (!missing_col[col]) present_data.emplace_back(col, read_physical((int)((row + col) % num_stripes)));
@@ -32058,7 +32066,7 @@ index 0000000..a620502
 +    throw Error("Cannot reconstruct chunk offset " + hex(c.offset) + ": too many missing stripes to recover");
 +}
 +
-+/* _probe_unavailable */
++/* the stripes of this row that are missing or do not read whole (except `exclude`) */
 +std::vector<int> probe_unavailable(const Chunk &c, uint64_t row, uint64_t stripe_offset, size_t length, int exclude) {
 +    std::vector<int> bad;
 +    for (int p = 0; p < (int)c.stripes.size(); p++) {
@@ -32083,7 +32091,7 @@ index 0000000..a620502
 +           std::to_string(got);
 +}
 +
-+/* _rebuild_unit; `first` empty = a formally missing stripe */
++/* `first` empty = a formally missing stripe */
 +std::pair<std::vector<uint8_t>, std::string> rebuild_unit(const Chunk &c, uint64_t stripe_num, int phys,
 +                                                          uint64_t stripe_offset, size_t length,
 +                                                          const std::string *first) {
@@ -32102,7 +32110,7 @@ index 0000000..a620502
 +    return {reconstruct_raid56(c, stripe_num, phys, stripe_offset, length, extra), detail};
 +}
 +
-+/* _read_unit (RAID5/6 path; the non-RAID5/6 path is mirror_unit below) */
++/* one read unit, RAID5/6 path (the non-RAID5/6 path is mirror_unit below) */
 +std::pair<std::vector<uint8_t>, std::optional<std::string>> read_unit_raid56(const Chunk &c, uint64_t stripe_num,
 +                                                                             uint64_t stripe_idx,
 +                                                                             uint64_t stripe_offset, size_t length) {
@@ -32151,7 +32159,7 @@ index 0000000..a620502
 +    if (c.beyond_tolerance && !raid10 && !c.stripes[stripe_idx % c.num_stripes].dev)
 +        /* beyond-tolerance semantics for a missing target in a beyond-tolerance chunk: only a genuine
 +         * surviving copy (RAID1/RAID1C3/RAID1C4/DUP, chunk order -- the same order copy_order gives them), else
-+         * Error. A failed read of that surviving copy is an OSError.
++         * Error. A failed read of that surviving copy is an OsError.
 +         * RAID10 is not refused here when its mirror partner is present: it is read per mirror group
 +         * below, whatever the chunk's count of missing devices, and fails only when every copy of
 +         * the group is absent (or unreadable). */
@@ -32176,7 +32184,7 @@ index 0000000..a620502
 +        }
 +    }
 +    if (first.empty()) {
-+        if (raid10) /* _read_mirrored's Error: every copy of the mirror group is absent */
++        if (raid10) /* every copy of the mirror group is absent */
 +            throw Error("No readable copy for chunk offset " + hex(c.offset) + " row " + std::to_string(stripe_num) +
 +                        ": " + reasons);
 +        throw Error("no present stripe for chunk offset " + hex(c.offset));
@@ -32185,7 +32193,7 @@ index 0000000..a620502
 +}
 +
 +void add_failure(std::vector<Gap> &failures, uint64_t pos, uint64_t length, const std::string &reason) {
-+    /* _add_failure: coalesce with an adjacent preceding failure of the same kind */
++    /* coalesce with an adjacent preceding failure of the same kind */
 +    if (!failures.empty() && failures.back().off + failures.back().len == pos) {
 +        Gap &prev = failures.back();
 +        if (starts_with(prev.reason, REBUILD_CSUM_MISMATCH) == starts_with(reason, REBUILD_CSUM_MISMATCH)) {
@@ -32219,7 +32227,6 @@ index 0000000..a620502
 +    }
 +}
 +
-+/* _read_span_partial */
 +void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
 +                       uint64_t pos, int level) {
 +    const Chunk &c = x.c;
@@ -32258,7 +32265,7 @@ index 0000000..a620502
 +            data = mirror_unit(c, stripe_num, stripe_idx, stripe_offset, length);
 +        }
 +    } catch (const std::exception &e) {
-+        /* (Error, OSError): split, or record at the finest size */
++        /* Error or OsError: split, or record at the finest size */
 +        if (!dynamic_cast<const Error *>(&e) && !dynamic_cast<const OsError *>(&e)) throw;
 +        if (can_split) {
 +            split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
@@ -32884,7 +32891,7 @@ index 0000000..a620502
 +    std::string first_unreadable;
 +    for (size_t i = 0; i < m_members.size(); i++) {
 +        auto &d = m_members[i];
-+        /* fh.seek(BTRFS_SUPER_INFO_OFFSET); c_btrfs.btrfs_super_block(fh) */
++        /* the superblock at BTRFS_SUPER_INFO_OFFSET */
 +        std::vector<uint8_t> raw;
 +        try {
 +            raw = d->read(0x10000, 4096);
@@ -32925,7 +32932,7 @@ index 0000000..a620502
 +    for (int i : ms.placed) sb_fhs.push_back(all_sb_fhs[size_t(i)]);
 +    if (sb_fhs.empty()) throw std::out_of_range("list index out of range (no member placed)");
 +
-+    /* sorted(sb_fhs, key=generation, reverse=True): stable, so ties keep the caller's order */
++    /* newest generation first; a stable sort, so ties keep the caller's order */
 +    std::stable_sort(sb_fhs.begin(), sb_fhs.end(),
 +                     [](const auto &a, const auto &b) { return a.first.generation > b.first.generation; });
 +    m_sb = sb_fhs[0].first;
@@ -32960,11 +32967,11 @@ index 0000000..a620502
 +    m_member_set = ms.info;
 +    m_member_verification = ms.verification;
 +
-+    /* _open_default_subvolume: root tree DIR_ITEM of ROOT_TREE_DIR_OBJECTID */
++    /* the default subvolume: the root tree's DIR_ITEM of ROOT_TREE_DIR_OBJECTID */
 +    auto di = find(m_sb.root, ROOT_TREE_DIR_OBJECTID, DIR_ITEM_KEY, std::nullopt);
 +    if (di.second.size() < 17) throw Error("short root dir item");
 +    m_default_subvol = le64(di.second.data());
-+    /* self.root = self.default_subvolume.root: opens the default subvolume's tree */
++    /* open the default subvolume's tree */
 +    tree_root(m_default_subvol);
 +}
 +
@@ -33217,7 +33224,7 @@ index 0000000..a620502
 +
 +std::vector<uint8_t> decode_extent(const std::vector<uint8_t> &buf, uint8_t compression, uint8_t encryption) {
 +    std::vector<uint8_t> out = buf;
-+    if (compression == 1) { /* BTRFS_COMPRESS_ZLIB: zlib.decompress(buf) */
++    if (compression == 1) { /* BTRFS_COMPRESS_ZLIB: one zlib stream */
 +#ifdef BTRFS_HAVE_ZLIB
 +        z_stream zs;
 +        std::memset(&zs, 0, sizeof(zs));
@@ -33266,7 +33273,7 @@ index 0000000..a620502
 +}
 +
 +std::vector<Fs::DirEntry> Fs::iterdir(const Inode &dir) {
-+    /* cursor.iter(self.inum, BTRFS_DIR_INDEX_KEY, 2, ignore_offset=True) */
++    /* every DIR_INDEX item of the directory, from index 2 on, in index order */
 +    std::vector<DirEntry> out;
 +    Cursor cur(*this, dir.tree_root);
 +    if (cur.search(dir.inum, DIR_INDEX_KEY, 2)) {
@@ -33280,7 +33287,7 @@ index 0000000..a620502
 +            e.name.assign(reinterpret_cast<const char *>(d.data() + 30), name_len);
 +            e.ino = Inode{};
 +            if (loc.type == ROOT_ITEM_KEY) {
-+                /* self.btrfs.open_subvolume(objectid, self).root */
++                /* a subvolume entry: open that subvolume's tree */
 +                e.ino.subvol = loc.objectid;
 +                e.ino.tree_root = tree_root(loc.objectid);
 +                e.ino.inum = m_tree_roots[(1ULL << 63) | loc.objectid];
@@ -33308,7 +33315,7 @@ index 0000000..a620502
 +}
 +
 +namespace {
-+/* ChunkStream.read (all or nothing): a Gap raises Error with the Gap's reason */
++/* an all-or-nothing chunk-stream read: a Gap throws Error with the Gap's reason */
 +std::vector<uint8_t> strict_data(ChunkStream &s, uint64_t off, uint64_t len) {
 +    PartialRead pr = s.read_partial(off, (size_t)len, false);
 +    if (!pr.failures.empty()) throw Error(pr.failures.front().reason);
@@ -33318,7 +33325,7 @@ index 0000000..a620502
 +
 +std::vector<uint8_t> Fs::read_inode(const Inode &ino) {
 +    if (!ino.size) return {};
-+    /* INode.open(): the first INLINE item returns the decoded inline data */
++    /* the first INLINE item: return the decoded inline data */
 +    Cursor cur(*this, ino.tree_root);
 +    if (cur.search(ino.inum, EXTENT_DATA_KEY, 0)) {
 +        while (cmp_key(cur.key(), ino.inum, EXTENT_DATA_KEY, std::nullopt) == 0) {
@@ -33327,13 +33334,13 @@ index 0000000..a620502
 +            if (d[20] == 0) { /* BTRFS_FILE_EXTENT_INLINE */
 +                std::vector<uint8_t> raw(d.begin() + 21, d.end());
 +                std::vector<uint8_t> buf = decode_extent(raw, d[16], d[17]);
-+                if (buf.size() > ino.size) buf.resize(ino.size); /* BufferedStream(size=self.size) */
++                if (buf.size() > ino.size) buf.resize(ino.size); /* clipped to the inode size */
 +                return buf;
 +            }
 +            if (!cur.next()) break;
 +        }
 +    }
-+    /* ExtentStream._read(0, size) */
++    /* otherwise: the extents, from offset 0 to the inode size */
 +    std::optional<std::vector<Extent>> exts = extents(ino);
 +    std::vector<uint8_t> out;
 +    if (!exts) return out;
@@ -33543,7 +33550,7 @@ index 0000000..a620502
 +            Json j = Json::object();
 +            j["name"] = Json(e.name);
 +            j["inum"] = Json(e.ino.inum);
-+            /* INode.is_file(): FT_MAP.get(dir_item type) or S_IFMT(inode.mode) */
++            /* a regular file: from the dir_item type, or, for an unknown type, from S_IFMT(inode.mode) */
 +            bool regular;
 +            if (e.dtype == 1) regular = true;
 +            else if (e.dtype >= 2 && e.dtype <= 7) regular = false;
@@ -33712,7 +33719,7 @@ index 0000000..a620502
 +    return s;
 +}
 +
-+/* json.dumps(rec, separators=(",", ":")) of one walk record */
++/* one walk record as compact JSON (no spaces after ',' and ':') */
 +std::string compact(const Json &j) {
 +    if (j.type() == Json::Type::Array) {
 +        std::string s = "[";
@@ -33897,7 +33904,7 @@ index 0000000..a620502
 +} // namespace tsk_raid
 diff --git a/tsk/raid/ddf.cpp b/tsk/raid/ddf.cpp
 new file mode 100644
-index 0000000..5f72d90
+index 0000000..bda73e8
 --- /dev/null
 +++ b/tsk/raid/ddf.cpp
 @@ -0,0 +1,815 @@
@@ -34374,7 +34381,7 @@ index 0000000..5f72d90
 +
 +namespace {
 +
-+/* ordered-dict semantics for the few maps DDFConfiguration builds: insertion order of the first
++/* insertion-ordered maps for the DDF configuration's few lookup tables: insertion order of the first
 + * appearance of a key, value replaced by later assignments. */
 +template <class K, class V> struct OrderedMap {
 +    std::vector<std::pair<K, V>> items;
@@ -35193,7 +35200,7 @@ index 0000000..6c0ebcd
 +#endif
 diff --git a/tsk/raid/draid.cpp b/tsk/raid/draid.cpp
 new file mode 100644
-index 0000000..7d2a18e
+index 0000000..bf5b308
 --- /dev/null
 +++ b/tsk/raid/draid.cpp
 @@ -0,0 +1,1757 @@
@@ -36239,7 +36246,7 @@ index 0000000..7d2a18e
 +    return v;
 +}
 +
-+/* list(fletcher4(data)) == entry["fletcher4"], with the entry's words taken exactly */
++/* fletcher4(data) equals the entry's "fletcher4" words, compared exactly */
 +bool fletcher4_equals(const RawJ *entry, const std::array<uint64_t, 4> &w) {
 +    const RawJ *want = entry ? entry->get("fletcher4") : nullptr;
 +    if (!want || want->kind != RawJ::Arr || want->items.size() != 4)
@@ -36666,7 +36673,7 @@ index 0000000..7d2a18e
 +                                             vdev.getType() + "' is not draid");
 +        const uint64_t nparity = vdev.getParity(), ndata = vdev.getDraidNdata(), nspares = vdev.getDraidNspares(),
 +                       ngroups = vdev.getDraidNgroups(), nchildren = vdev.getNoChildren();
-+        /* DraidInfo.__post_init__ */
++        /* validate the label's geometry */
 +        if (nparity < 1 || nparity > 3)
 +            throw Refusal("draid_label", "Unsupported/invalid dRAID nparity: " + std::to_string(nparity) +
 +                                             " (must be 1, 2 or 3)");
@@ -36705,7 +36712,7 @@ index 0000000..7d2a18e
 +    }
 +    const Geo g = geo.begin()->second;
 +    const draid::DraidConfig config{int(g[0]), int(g[1]), int(g[2]), int(g[3]), int(g[4]), int(g[5])};
-+    auto perms = std::make_shared<const draid::Perms>(config.perms()); /* raises unless the table verifies */
++    auto perms = std::make_shared<const draid::Perms>(config.perms()); /* throws unless the table verifies */
 +    const std::vector<uint8_t> flat = draid::flatten(*perms);
 +
 +    raidz::Children children;
@@ -36774,7 +36781,7 @@ index 0000000..7d2a18e
 +        }
 +    }
 +
-+    /* res = stream.read_partial(0, file_size), block by block (the same ranges, the same order),
++    /* the file through stream->read_partial from 0 to file_size, block by block (the same ranges, the same order),
 +     * keeping per block only what the meta needs; the CLI then reads the volume itself */
 +    const uint64_t length = std::min(file_size, stream->size());
 +    Json failures = Json::array(), recovered = Json::array();
@@ -36956,7 +36963,7 @@ index 0000000..7d2a18e
 +} // namespace tsk_raid
 diff --git a/tsk/raid/draid.hpp b/tsk/raid/draid.hpp
 new file mode 100644
-index 0000000..a5cafcb
+index 0000000..76dd166
 --- /dev/null
 +++ b/tsk/raid/draid.hpp
 @@ -0,0 +1,302 @@
@@ -37008,7 +37015,7 @@ index 0000000..a5cafcb
 +    uint64_t checksum;
 +};
 +
-+/** DRAID_MAPS: ONLY the child counts 5 and 6 are carried. An unlisted count raises. */
++/** DRAID_MAPS: ONLY the child counts 5 and 6 are carried. An unlisted count throws. */
 +const std::map<int, DraidMapEntry> &draid_maps();
 +
 +/** A permutation table: nperms rows of children child ids (children <= 255, so bytes). */
@@ -37017,10 +37024,10 @@ index 0000000..a5cafcb
 +/** vdev_draid_rand(): xoroshiro128++ over a two-word state, mutated in place. */
 +uint64_t draid_rand(std::array<uint64_t, 2> &state);
 +
-+/** fletcher_4_native_varsize()'s zc_word[0]; len % 4 != 0 raises RAIDZError. */
++/** fletcher_4_native_varsize()'s zc_word[0]; len % 4 != 0 throws RAIDZError. */
 +uint64_t fletcher4_word0(const uint8_t *data, size_t len);
 +
-+/** OpenZFS's two checks (every row a permutation, fletcher-4 word 0 == checksum); raises
++/** OpenZFS's two checks (every row a permutation, fletcher-4 word 0 == checksum); throws
 + *  RAIDZError. A checksum of nullopt or 0 skips the second check. */
 +void verify_perms(const Perms &perms, int children, std::optional<uint64_t> checksum);
 +
@@ -37054,7 +37061,7 @@ index 0000000..a5cafcb
 +};
 +
 +/** DraidConfig: the label's geometry plus vdev_draid_init()'s derived constants.
-+ *  The constructor raises RAIDZError on an invalid geometry. */
++ *  The constructor throws RAIDZError on an invalid geometry. */
 +class DraidConfig {
 +  public:
 +    DraidConfig(int children, int nparity, int ndata, int nspares, int ngroups, int ashift);
@@ -37086,7 +37093,7 @@ index 0000000..a5cafcb
 +
 +/* ---- block rows and the file stream ------------------------------------------------------ */
 +
-+/** vdev_draid_asize() (psize == 0 raises "psize must be > 0, got 0") */
++/** vdev_draid_asize() (psize == 0 throws "psize must be > 0, got 0") */
 +uint64_t draid_asize(const DraidConfig &config, uint64_t psize);
 +/** vdev_draid_asize_to_psize() */
 +uint64_t draid_asize_to_psize(const DraidConfig &config, uint64_t asize);
@@ -37192,7 +37199,7 @@ index 0000000..a5cafcb
 +
 +  private:
 +    std::vector<uint8_t> read_exact(int devidx, const SourcePtr &fh, uint64_t offset, uint64_t size);
-+    /** the plain read_block_partial (no known-zero rule), verbatim */
++    /** read_block_partial without the known-zero rule */
 +    PartialRead read_block_partial_base(size_t index);
 +
 +    DraidConfig m_config;
@@ -37264,7 +37271,7 @@ index 0000000..a5cafcb
 +#endif
 diff --git a/tsk/raid/fsread.cpp b/tsk/raid/fsread.cpp
 new file mode 100644
-index 0000000..02c27f7
+index 0000000..4027d80
 --- /dev/null
 +++ b/tsk/raid/fsread.cpp
 @@ -0,0 +1,245 @@
@@ -37273,8 +37280,8 @@ index 0000000..02c27f7
 + *
 + * fsread.cpp: a Source as a TSK image, and a file's data read through read_partial.
 + *
-+ * source_as_img: the StrictPartialView rule (metadata strict, data partial). Every read
-+ * TSK's file-system code makes is clipped to the image size (n = min(n, size - pos), as StrictPartialView.read)
++ * source_as_img: the strict-metadata rule (metadata strict, data partial). Every read
++ * TSK's file-system code makes is clipped to the image size (n = min(n, size - pos))
 + * and served by Source::read_partial; if it carries any Gap the read fails (-1, TSK_ERR_IMG_READ)
 + * and (pos, n, first reason) is appended to metadata_failures.
 + *
@@ -37294,7 +37301,7 @@ index 0000000..02c27f7
 + *   TSK_FS_ATTR_RUN_FLAG_SPARSE -> zeros, not a gap (holes,
 + *       uninitialized extents, the implicit tail past the last extent).
 + *   TSK_FS_ATTR_RUN_FLAG_FILLER -> on ext2/3/4 a FILLER run is what tsk_fs_attr_add_run inserts
-+ *       for a hole BETWEEN two extents (ext2fs.cpp makes no explicit sparse run there), i.e.
++ *       for a hole BETWEEN two extents (ext2fs.cpp makes no explicit sparse run there),
 + *       i.e. a sparse gap: zeros, not a gap.
 + *       On every other file system a FILLER run is a run whose location TSK does not know
 + *       (e.g. NTFS non-base attribute-list runs): a Gap "TSK filler run (unknown location)".
@@ -37443,7 +37450,7 @@ index 0000000..02c27f7
 +        fstype = TSK_FS_TYPE_EXT_DETECT;
 +    std::unique_ptr<TSK_IMG_INFO, ImgCloser> img(source_as_img(vol, &r.metadata_failures));
 +    /* TSK's own error text does not say which read failed; name the last strict metadata read
-+     * that hit a gap, worded as StrictPartialView's OSError ("metadata read [a:b) unrecoverable: ...") */
++     * that hit a gap, worded as an "OSError" reason ("metadata read [a:b) unrecoverable: ...") */
 +    auto fs_err = [&r]() {
 +        std::string e = tsk_err();
 +        const size_t n = r.metadata_failures.size();
@@ -37771,7 +37778,7 @@ index 0000000..c0dd35f
 +#endif
 diff --git a/tsk/raid/imsm.cpp b/tsk/raid/imsm.cpp
 new file mode 100644
-index 0000000..f6356f0
+index 0000000..c130f2b
 --- /dev/null
 +++ b/tsk/raid/imsm.cpp
 @@ -0,0 +1,898 @@
@@ -37941,7 +37948,7 @@ index 0000000..f6356f0
 +static uint32_t le32(const uint8_t *p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
 +static uint16_t le16(const uint8_t *p) { return uint16_t(p[0] | p[1] << 8); }
 +
-+/* LE u32 at buf[off:off+4]: a slice past the end is short (the bytes present; empty -> 0). */
++/* LE u32 at offset off of buf: past the end of buf only the bytes present count (none -> 0). */
 +static uint32_t le32_slice(const std::vector<uint8_t> &buf, size_t off) {
 +    uint32_t v = 0;
 +    for (size_t k = 0; k < 4 && off + k < buf.size(); ++k)
@@ -37949,7 +37956,7 @@ index 0000000..f6356f0
 +    return v;
 +}
 +
-+/* a struct at buf[off:off+size]: a short slice raises an EOFError-type error (empty message). */
++/* a struct of `size` bytes at offset off of buf: too few bytes throws an ImsmError typed EOFError (empty message). */
 +static const uint8_t *need(const std::vector<uint8_t> &buf, size_t off, size_t size) {
 +    if (off > buf.size() || buf.size() - off < size)
 +        throw ImsmError("", "EOFError");
@@ -39578,7 +39585,7 @@ index 0000000..80dffb4
 +#endif
 diff --git a/tsk/raid/json.cpp b/tsk/raid/json.cpp
 new file mode 100644
-index 0000000..f9fe2ee
+index 0000000..e2d5786
 --- /dev/null
 +++ b/tsk/raid/json.cpp
 @@ -0,0 +1,551 @@
@@ -39589,7 +39596,7 @@ index 0000000..f9fe2ee
 + * defaults (separators ", " and ": ", ensure_ascii=True, NaN/Infinity allowed, floats as
 + * repr()), so a meta file is byte-comparable with one Python writes where the values agree.
 + * parse() accepts RFC 8259 JSON plus Python's NaN / Infinity / -Infinity; a duplicate object
-+ * key keeps the first key's position and the last value (as a Python dict). Integers that fit
++ * key keeps the first key's position and the last value. Integers that fit
 + * int64 or uint64 stay exact; only larger ones (or non-integers) become Double.
 + */
 +#include "json.hpp"
@@ -40224,7 +40231,7 @@ index 0000000..4a91994
 +#endif
 diff --git a/tsk/raid/lvm.cpp b/tsk/raid/lvm.cpp
 new file mode 100644
-index 0000000..46dcaea
+index 0000000..b23e065
 --- /dev/null
 +++ b/tsk/raid/lvm.cpp
 @@ -0,0 +1,1510 @@
@@ -40409,7 +40416,7 @@ index 0000000..46dcaea
 +                        ++k;
 +                    }
 +                    v.s += char(val & 0xFF);
-+                } else { /* an unknown escape is kept verbatim */
++                } else { /* an unknown escape is kept as written */
 +                    v.s += '\\';
 +                    v.s += e;
 +                }
@@ -41308,7 +41315,7 @@ index 0000000..46dcaea
 +/* ------------------------------------------------------------------ opening */
 +
 +uint64_t pv_size(const VolumeGroup &vg, const PhysicalVolume &pv) {
-+    /* PhysicalVolume.size: dev_size * vg.extent_size when dev_size is set
++    /* the PV size: dev_size * vg.extent_size when dev_size is set
 +     * (dev_size is in sectors, so this overstates the size; it only ever widens the PV window,
 +     * which the reads below never reach), else (pe_start + pe_count * extent_size) * 512. */
 +    if (pv.has_dev_size && pv.dev_size)
@@ -41320,7 +41327,7 @@ index 0000000..46dcaea
 +    if (!pv.dev)
 +        throw Lvm2Error("Physical volume not found: " + pv.name + " (id=" + pv.id + ", device=" + pv.device + ")");
 +    /* the PV's data area, from its 512-aligned start, size bytes long;
-+     * widened to PhysicalVolume.size when that is larger. */
++     * widened to pv_size() when that is larger. */
 +    const DiskLocn &area = pv.dev->data_areas.front();
 +    uint64_t base = area.offset / SECTOR_SIZE * SECTOR_SIZE;
 +    uint64_t size = std::max<uint64_t>(pv.dev->size, pv_size(vg, pv));
@@ -41959,7 +41966,7 @@ index 0000000..022551f
 +#endif
 diff --git a/tsk/raid/mapfile.cpp b/tsk/raid/mapfile.cpp
 new file mode 100644
-index 0000000..e9ef79a
+index 0000000..bccfbf0
 --- /dev/null
 +++ b/tsk/raid/mapfile.cpp
 @@ -0,0 +1,357 @@
@@ -41970,16 +41977,16 @@ index 0000000..e9ef79a
 + * mapfile_summary).
 + *
 + * Text rules the parse depends on:
-+ *   - the file is decoded as UTF-8 (invalid UTF-8 raises MapfileError; a mapfile is ASCII in
++ *   - the file is decoded as UTF-8 (invalid UTF-8 throws MapfileError; a mapfile is ASCII in
 + *     practice);
 + *   - line boundaries: \n \r \r\n \v \f \x1c \x1d \x1e \x85    ;
 + *   - a comment starts at the FIRST '#' anywhere on the line;
 + *   - strip / split on Unicode whitespace;
 + *   - numbers: sign, 0x/0o/0b (any case), '_' digit separators, decimal without leading
-+ *     zeros ("010" raises, "0", "00" and "0_0" are 0).
++ *     zeros ("010" throws, "0", "00" and "0_0" are 0).
 + * Rejected inputs (none reachable from a ddrescue-written mapfile):
-+ *   - a negative number or one >= 2^64 raises MapfileError;
-+ *   - non-ASCII Unicode decimal digits raise MapfileError.
++ *   - a negative number or one >= 2^64 throws MapfileError;
++ *   - non-ASCII Unicode decimal digits throw MapfileError.
 + */
 +#include "mapfile.hpp"
 +#include "mapfile_blocks.hpp"
@@ -42322,7 +42329,7 @@ index 0000000..e9ef79a
 +} // namespace tsk_raid
 diff --git a/tsk/raid/mapfile.hpp b/tsk/raid/mapfile.hpp
 new file mode 100644
-index 0000000..bc63313
+index 0000000..4f350f6
 --- /dev/null
 +++ b/tsk/raid/mapfile.hpp
 @@ -0,0 +1,46 @@
@@ -42336,7 +42343,7 @@ index 0000000..bc63313
 + * Leniency/strictness: comments ('#' anywhere) stripped, the
 + * first non-comment line is the status line and skipped positionally, data lines with fewer
 + * than 3 fields skipped, numbers with base auto-detection (0x.., 0o.., decimal), an
-+ * unknown status character raises MapfileError. '?' counts as unreadable (include_untried).
++ * unknown status character throws MapfileError. '?' counts as unreadable (include_untried).
 + *
 + * FROZEN (a reader-contract header).
 + */
@@ -42423,7 +42430,7 @@ index 0000000..5f24935
 +#endif
 diff --git a/tsk/raid/md.cpp b/tsk/raid/md.cpp
 new file mode 100644
-index 0000000..7a312b5
+index 0000000..8489469
 --- /dev/null
 +++ b/tsk/raid/md.cpp
 @@ -0,0 +1,1108 @@
@@ -42488,7 +42495,7 @@ index 0000000..7a312b5
 +}
 +uint64_t le64(const uint8_t *p) { return static_cast<uint64_t>(le32(p)) | (static_cast<uint64_t>(le32(p + 4)) << 32); }
 +
-+/* str(uuid.UUID(bytes_le=b)) */
++/* 16 UUID bytes, the first three fields little-endian, as 8-4-4-4-12 hex text */
 +std::string uuid_bytes_le(const uint8_t *b) {
 +    static const int order[16] = {3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15};
 +    static const char *hex = "0123456789abcdef";
@@ -42502,8 +42509,8 @@ index 0000000..7a312b5
 +    return s;
 +}
 +
-+/* A strict metadata read through the member: a gap in the superblock read is an OSError
-+ * refusal, a short read is an EOFError refusal. */
++/* A strict metadata read through the member: a gap in the superblock read is a refusal with an "OSError: "
++ * reason, a short read one with an "EOFError: " reason. */
 +std::vector<uint8_t> read_meta(const SourcePtr &dev, const std::string &name, uint64_t off, size_t len) {
 +    DiskSlot slot{0, dev, dev->size(), name};
 +    RawRead rr = raw_read(slot, off, len);
@@ -42530,7 +42537,7 @@ index 0000000..7a312b5
 +            continue;
 +        DiskSlot slot{0, dev, dev->size(), name};
 +        RawRead rr = raw_read(slot, static_cast<uint64_t>(sector) * SECTOR_SIZE, 12);
-+        if (rr.kind == RawRead::OSERR) /* fh.read(12) raised: propagates out of find_super_block */
++        if (rr.kind == RawRead::OSERR) /* the 12-byte magic read failed: the error propagates out of find_super_block */
 +            throw MdError("OSError: " + rr.err);
 +        if (rr.kind == RawRead::SHORT)
 +            continue;
@@ -42705,10 +42712,10 @@ index 0000000..7a312b5
 +    return "";
 +}
 +
-+/* MDVirtualDisk.__init__ with _select_members and the array sizes. info: the member
++/* The md array from its parsed members: member selection and the array sizes. info: the member
 + * set's identity; the role-collision check runs and every excluded copy is disclosed in it. */
 +MdArray build_virtual_disk(std::vector<MdDisk> disks, bool allow_stale, mix::Info *info = nullptr) {
-+    /* MDConfiguration: sorted by raid_disk (a None role among others is a TypeError refusal) */
++    /* members sorted by raid_disk (a member without a role, among others, is a TypeError refusal) */
 +    for (const auto &d : disks)
 +        if (!d.has_role && disks.size() > 1)
 +            throw MdError("TypeError: '<' not supported between instances of 'NoneType' and 'int' "
@@ -42721,7 +42728,7 @@ index 0000000..7a312b5
 +        if (d.events > ref->events)
 +            ref = &d;
 +
-+    /* _select_members */
++    /* member selection: the best copy of each role */
 +    std::map<int64_t, const MdDisk *> geometry; /* role -> best copy (insertion = role order) */
 +    std::vector<int64_t> geometry_order;
 +    std::vector<Excluded> excluded;
@@ -42755,7 +42762,7 @@ index 0000000..7a312b5
 +            case 1: tolerance = static_cast<int>(ref->raid_disks) - 1; break;
 +            case 4: case 5: tolerance = 1; break;
 +            case 6: tolerance = 2; break;
-+            default: tolerance = -1; break; /* None */
++            default: tolerance = -1; break; /* no tolerance defined for this level */
 +            }
 +            int n_missing = static_cast<int>(ref->raid_disks) - static_cast<int>(geometry.size() - stale.size());
 +            std::vector<int64_t> order(stale.begin(), stale.end());
@@ -42868,10 +42875,10 @@ index 0000000..7a312b5
 +    return arr;
 +}
 +
-+/* MD(): parse every member (a member that is not md is an MdError: the refusal it always was).
++/* Parses every member (a member that is not md is an MdError refusal).
 + * tolerate (tolerant member-set mode): an input
 + * without an MD superblock (no superblock found, or a short read) is unlabeled --
-+ * it stays in `tolerate` with a null configuration ID -- instead of an error. An OSError
++ * it stays in `tolerate` with a null configuration ID -- instead of an error. A read error
 + * (a gap in the member's own superblock read) is tolerated the same way and recorded in
 + * tolerate->metadata_unreadable, so the input is excluded member_metadata_unreadable (an absent
 + * member; before: an error that refused the whole set). At least one input must be an MD member. */
@@ -43025,9 +43032,9 @@ index 0000000..7a312b5
 +        const uint64_t off = (k * SAMPLE_SLICE) % chunk;
 +        const size_t length = size_t(std::min(SAMPLE_SLICE, chunk - off));
 +        sampled++;
-+        std::vector<int> slot_to_disk;
++        std::vector<int> slot_to_disk, coef;
 +        int pd = -1, qd = -1;
-+        stream->row_layout_of(row, slot_to_disk, pd, qd);
++        stream->row_layout_of(row, slot_to_disk, coef, pd, qd);
 +        std::map<int, std::vector<uint8_t>> blocks;
 +        bool failed = false;
 +        for (int d = 0; d < vd.num_disks && !failed; d++) {
@@ -43061,7 +43068,7 @@ index 0000000..7a312b5
 +        if (q_checked && qd >= 0) {
 +            std::vector<uint8_t> q(length, 0);
 +            for (int sl = 0; sl < data_disks; sl++)
-+                gf::mul_acc(q.data(), data[size_t(sl)]->data(), length, gf::pow_g(sl));
++                gf::mul_acc(q.data(), data[size_t(sl)]->data(), length, gf::pow_g(coef.at(size_t(sl))));
 +            bad_q = q != blocks.at(qd);
 +        }
 +        p_bad += bad_p ? 1 : 0;
@@ -43110,7 +43117,7 @@ index 0000000..7a312b5
 +
 +/* ------------------------------------------------------------------- stale annotation */
 +
-+/* _annotate_stale: failures that depend on a member left out as stale name it. */
++/* Failures that depend on a member left out as stale name it. */
 +class MdStaleStream : public RaidStream {
 +  public:
 +    MdStaleStream(SourcePtr inner, const VirtualDisk &vd, const std::vector<Excluded> &stale)
@@ -43162,7 +43169,7 @@ index 0000000..7a312b5
 +  private:
 +    struct Unit {
 +        uint64_t pos, step;
-+        int dd; /* -1: the level has no such notion (None) */
++        int dd; /* -1: the level has no such notion */
 +    };
 +    std::vector<Unit> units(uint64_t offset, uint64_t length) const {
 +        std::vector<Unit> v;
@@ -43222,7 +43229,7 @@ index 0000000..7a312b5
 +    std::vector<int> m_left_order, m_served_order;
 +};
 +
-+/* MDVirtualDisk.open(): the level's stream, annotated with any stale member */
++/* The level's stream, annotated with any stale member */
 +SourcePtr md_open(const MdArray &arr) {
 +    SourcePtr s = open_stream(arr.vd);
 +    std::vector<Excluded> stale;
@@ -43276,7 +43283,7 @@ index 0000000..7a312b5
 +
 +/* does any md set among the members have level 4/5/6 (the reference disk's level, as
 + * build_virtual_disk takes it)? Then file mode is the RAID456 path below. A parse error answers
-+ * true, so that path raises the refusal it always raised. */
++ * true, so that path throws its refusal. */
 +bool md_any_456_set(const Request &req) {
 +    try {
 +        auto members = open_members(req.images, req.mapfiles);
@@ -43537,7 +43544,7 @@ index 0000000..7a312b5
 +} // namespace tsk_raid
 diff --git a/tsk/raid/member.cpp b/tsk/raid/member.cpp
 new file mode 100644
-index 0000000..1e02cc5
+index 0000000..12ea5c6
 --- /dev/null
 +++ b/tsk/raid/member.cpp
 @@ -0,0 +1,244 @@
@@ -43767,10 +43774,10 @@ index 0000000..1e02cc5
 +        size_t e = std::min(raw.size(), s + entry_size);
 +        size_t elen = e > s ? e - s : 0;
 +        const uint8_t *ep = raw.data() + std::min(s, raw.size());
-+        /* e[:16] == b"\0" * 16 holds only for a full 16-byte zero prefix */
++        /* an unused entry: a full 16-byte zero type GUID (a shorter entry does not count) */
 +        if (elen >= 16 && std::memcmp(ep, zero16, 16) == 0)
 +            continue;
-+        if (elen < 48) /* struct.unpack_from("<QQ", e, 32) would raise */
++        if (elen < 48) /* the LBAs at offsets 32 and 40 do not fit */
 +            throw std::runtime_error("truncated GPT partition entry " + std::to_string(i) + " in " + image_path);
 +        uint64_t first = le64(ep + 32), last = le64(ep + 40);
 +        std::pair<uint64_t, uint64_t> cand{first * 512, (last - first + 1) * 512};
@@ -44833,10 +44840,10 @@ index 0000000..9b613a3
 +#endif
 diff --git a/tsk/raid/raid456.cpp b/tsk/raid/raid456.cpp
 new file mode 100644
-index 0000000..8f65ee5
+index 0000000..1c2e30c
 --- /dev/null
 +++ b/tsk/raid/raid456.cpp
-@@ -0,0 +1,735 @@
+@@ -0,0 +1,750 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -44891,10 +44898,10 @@ index 0000000..8f65ee5
 +
 +void xor_into(std::vector<uint8_t> &acc, const std::vector<uint8_t> &b) { gf::xor_acc(acc.data(), b.data(), acc.size()); }
 +
-+/* _XorSourceReadFailed: internal, never escapes reconstruct_block */
++/* a failed read of a source of the P reconstruction: internal, never escapes reconstruct_block */
 +struct XorSourceReadFailed {
 +    int disk_idx;
-+    std::string original; /* str(OSError) */
++    std::string original; /* the member read error's text */
 +};
 +
 +} // namespace
@@ -44915,9 +44922,12 @@ index 0000000..8f65ee5
 +}
 +
 +void Raid456Stream::validate_disk_sizes() const {
-+    /* _validate_disk_sizes: claimed sizes, then the members' underlying lengths (dev.fh seek to
-+     * end: the whole member Source here), each compared across the present members. The sizes
-+     * are printed as "{0: 2147483648, 1: 2147483648}" in disk_map order. */
++    /* Refuse a set whose present members differ in claimed size, or in underlying length (the
++     * whole member Source), when one of them is too short for the array: every member must hold
++     * rows * stripe_size bytes from its data offset. Members of different sizes, or images with
++     * trailing space, are fine. A set whose members all have the same size is never refused here;
++     * reads past their end are reported as unavailable. The sizes are printed as
++     * "{0: 2147483648, 1: 2147483648}" in disk_map order. */
 +    auto repr = [](const std::vector<std::pair<int, uint64_t>> &v) {
 +        std::ostringstream o;
 +        o << "{";
@@ -44926,10 +44936,20 @@ index 0000000..8f65ee5
 +        o << "}";
 +        return o.str();
 +    };
++    const uint64_t stripe_size = m_vd.stripe_size;
++    const int data_disks = m_vd.num_disks - m_max_degraded;
++    if (stripe_size == 0 || data_disks <= 0)
++        return;
++    const uint64_t row_bytes = static_cast<uint64_t>(data_disks) * stripe_size;
++    const uint64_t needed = ((m_vd.size + row_bytes - 1) / row_bytes) * stripe_size;
 +    std::vector<std::pair<int, uint64_t>> sizes, lengths;
++    bool size_short = false, length_short = false;
 +    for (const auto &kv : m_vd.disk_map) {
++        const uint64_t length = kv.second.dev->size();
 +        sizes.push_back({kv.first, kv.second.size});
-+        lengths.push_back({kv.first, kv.second.dev->size()});
++        lengths.push_back({kv.first, length});
++        size_short = size_short || kv.second.size < needed;
++        length_short = length_short || length < kv.second.offset + needed;
 +    }
 +    auto distinct = [](const std::vector<std::pair<int, uint64_t>> &v) {
 +        for (const auto &x : v)
@@ -44937,19 +44957,19 @@ index 0000000..8f65ee5
 +                return true;
 +        return false;
 +    };
-+    if (!sizes.empty() && distinct(sizes))
++    if (!sizes.empty() && distinct(sizes) && size_short)
 +        throw RAIDError("Disks in " + set_label() + " have inconsistent claimed sizes: " + repr(sizes) +
 +                        ". This usually means one of the disk images is truncated or otherwise the wrong size for "
 +                        "this array (e.g. a front-truncated evidence image).");
-+    if (!lengths.empty() && distinct(lengths))
++    if (!lengths.empty() && distinct(lengths) && length_short)
 +        throw RAIDError("Disks in " + set_label() + " have inconsistent underlying file lengths: " + repr(lengths) +
 +                        ". This usually means one of the disk images is truncated (e.g. a front-truncated evidence "
 +                        "image).");
 +}
 +
 +Raid456Stream::Info Raid456Stream::stripe_read_info(uint64_t offset) const {
-+    /* _get_stripe_read_info. Reference: raid5_compute_sector. Ported verbatim, including
-+     * RIGHT_ASYMMETRIC_6 setting Q only when dd_idx >= pd_idx (else Q stays None). */
++    /* Maps a volume offset to its stripe, data disk and parity disks. Reference: raid5_compute_sector,
++     * including RIGHT_ASYMMETRIC_6 setting Q only when dd_idx >= pd_idx (else qd stays -1). */
 +    const int64_t stripe_size = static_cast<int64_t>(m_vd.stripe_size);
 +    const int64_t raid_disks = m_vd.num_disks;
 +    const int64_t data_disks = raid_disks - m_max_degraded;
@@ -45080,13 +45100,14 @@ index 0000000..8f65ee5
 +}
 +
 +Raid456Stream::Row Raid456Stream::row_layout(uint64_t stripe) const {
-+    /* _get_row_layout: data slot i -> physical disk, via _get_stripe_read_info per slot */
++    /* data slot i -> physical disk, from stripe_read_info for each slot */
 +    const uint64_t stripe_size = m_vd.stripe_size;
 +    const uint64_t data_disks = static_cast<uint64_t>(m_vd.num_disks - m_max_degraded);
-+    Row r{{}, -1, -1};
++    Row r{{}, {}, -1, -1};
 +    for (uint64_t slot = 0; slot < data_disks; slot++) {
 +        Info in = stripe_read_info((stripe * data_disks + slot) * stripe_size);
 +        r.slot_to_disk.push_back(in.dd);
++        r.coef.push_back(in.ddf_layout ? in.dd : static_cast<int>(slot));
 +        r.pd = in.pd;
 +        r.qd = in.qd;
 +    }
@@ -45094,7 +45115,7 @@ index 0000000..8f65ee5
 +}
 +
 +Raid456Stream::Block Raid456Stream::read_disk_block(int disk_idx, uint64_t offset_in_device, size_t length) const {
-+    /* _read_disk_block: a short read raises OSError like an unreadable sector */
++    /* a short read throws MemberOSError, the same as an unreadable sector */
 +    const DiskSlot &slot = m_vd.disk_map.at(disk_idx);
 +    RawRead rr = raw_read(slot, slot.offset + offset_in_device, length);
 +    if (rr.kind == RawRead::OSERR)
@@ -45118,7 +45139,7 @@ index 0000000..8f65ee5
 +        } catch (const XorSourceReadFailed &e) {
 +            Block fb;
 +            if (!retry_after_xor_source_failure(dd, pd, qd, e.disk_idx, oid, length, fb))
-+                throw MemberOSError(e.original); /* raise e.original from e */
++                throw MemberOSError(e.original); /* rethrow the source's original read error */
 +            return fb;
 +        }
 +    }
@@ -45183,14 +45204,14 @@ index 0000000..8f65ee5
 +    int x = -1;
 +    for (size_t s = 0; s < row.slot_to_disk.size(); s++)
 +        if (row.slot_to_disk[s] == dd)
-+            x = static_cast<int>(s);
++            x = row.coef[s];
 +    Block q_x(length, 0);
 +    for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
 +        const int disk_idx = row.slot_to_disk[slot];
 +        if (disk_idx == dd)
 +            continue;
 +        Block data = read_disk_block(disk_idx, oid, length);
-+        xor_into(q_x, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), data));
++        xor_into(q_x, gf_mul_bytes(gf::pow_g(row.coef[slot]), data));
 +    }
 +    Block q = read_disk_block(qd, oid, length);
 +    xor_into(q, q_x);
@@ -45205,9 +45226,9 @@ index 0000000..8f65ee5
 +    int x = -1, y = -1;
 +    for (size_t s = 0; s < row.slot_to_disk.size(); s++) {
 +        if (row.slot_to_disk[s] == dd)
-+            x = static_cast<int>(s);
++            x = row.coef[s];
 +        if (row.slot_to_disk[s] == other)
-+            y = static_cast<int>(s);
++            y = row.coef[s];
 +    }
 +    Block p_xy(length, 0), q_xy(length, 0);
 +    for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
@@ -45216,7 +45237,7 @@ index 0000000..8f65ee5
 +            continue;
 +        Block data = read_disk_block(disk_idx, oid, length);
 +        xor_into(p_xy, data);
-+        xor_into(q_xy, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), data));
++        xor_into(q_xy, gf_mul_bytes(gf::pow_g(row.coef[slot]), data));
 +    }
 +    Block p = read_disk_block(pd, oid, length);
 +    Block q = read_disk_block(qd, oid, length);
@@ -45258,11 +45279,11 @@ index 0000000..8f65ee5
 +    for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
 +        const int disk = row.slot_to_disk[slot];
 +        if (disk == dd) {
-+            x = static_cast<int>(slot);
++            x = row.coef[slot];
 +            continue;
 +        }
 +        xor_into(via_p, blocks[disk]);
-+        xor_into(q_x, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), blocks[disk]));
++        xor_into(q_x, gf_mul_bytes(gf::pow_g(row.coef[slot]), blocks[disk]));
 +    }
 +    Block qq = blocks[qd];
 +    xor_into(qq, q_x);
@@ -45319,14 +45340,14 @@ index 0000000..8f65ee5
 +            if (unavailable.count(row.slot_to_disk[s]))
 +                missing_data.push_back(row.slot_to_disk[s]);
 +            if (row.slot_to_disk[s] == dd)
-+                x = static_cast<int>(s);
++                x = row.coef[s];
 +        }
 +        if (missing_data.size() == 1 && missing_data[0] == dd) {
 +            Block q_x(length, 0);
 +            for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
 +                const int disk = row.slot_to_disk[slot];
 +                if (disk != dd)
-+                    xor_into(q_x, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), blocks[disk]));
++                    xor_into(q_x, gf_mul_bytes(gf::pow_g(row.coef[slot]), blocks[disk]));
 +            }
 +            Block q = blocks[qd];
 +            xor_into(q, q_x);
@@ -45337,14 +45358,14 @@ index 0000000..8f65ee5
 +            int y = -1;
 +            for (size_t s = 0; s < row.slot_to_disk.size(); s++)
 +                if (row.slot_to_disk[s] == other)
-+                    y = static_cast<int>(s);
++                    y = row.coef[s];
 +            Block p_xy(length, 0), q_xy(length, 0);
 +            for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
 +                const int disk = row.slot_to_disk[slot];
 +                if (disk == dd || disk == other)
 +                    continue;
 +                xor_into(p_xy, blocks[disk]);
-+                xor_into(q_xy, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), blocks[disk]));
++                xor_into(q_xy, gf_mul_bytes(gf::pow_g(row.coef[slot]), blocks[disk]));
 +            }
 +            const uint8_t g_y_minus_x = gf::pow_g(y - x);
 +            const uint8_t inv_denom = gf::inv(static_cast<uint8_t>(g_y_minus_x ^ 1));
@@ -45472,7 +45493,7 @@ index 0000000..8f65ee5
 +}
 +
 +Raid456Stream::Block Raid456Stream::read_unit(uint64_t pos, size_t length, std::string &detail, bool &rebuilt) const {
-+    /* _read_unit: the whole-span primitive (used by the absent-member fast path for its error text) */
++    /* the whole-span read (the absent-member fast path uses it for its error text) */
 +    const uint64_t stripe_size = m_vd.stripe_size;
 +    Info in = stripe_read_info(pos);
 +    const uint64_t oid = in.stripe * stripe_size + in.offset_in_stripe;
@@ -45495,7 +45516,8 @@ index 0000000..8f65ee5
 +}
 +
 +bool Raid456Stream::fail_unsolvable_span(uint64_t pos, size_t length, std::vector<Gap> &failures) const {
-+    /* _fail_unsolvable_span */
++    /* fails a whole span without splitting it: extends an adjacent preceding failure, or takes the
++     * reason from a read of the span's first finest-size piece; false if that read succeeds */
 +    if (!failures.empty() && failures.back().off + failures.back().len == pos) {
 +        failures.back().len += length;
 +        return true;
@@ -45574,7 +45596,7 @@ index 0000000..8f65ee5
 +} // namespace tsk_raid
 diff --git a/tsk/raid/raidstreams.cpp b/tsk/raid/raidstreams.cpp
 new file mode 100644
-index 0000000..ac76933
+index 0000000..a37d739
 --- /dev/null
 +++ b/tsk/raid/raidstreams.cpp
 @@ -0,0 +1,638 @@
@@ -45767,7 +45789,7 @@ index 0000000..ac76933
 +/* ----------------------------------------------------------------------------- RAID0Stream */
 +
 +Raid0Stream::Raid0Stream(const VirtualDisk &vd) : m_vd(vd) {
-+    const auto &disk_map = m_vd.disk_map; /* std::map: sorted by role, as dict(sorted(...)) */
++    const auto &disk_map = m_vd.disk_map; /* std::map: sorted by role */
 +    m_missing = missing_roles(vd);
 +    const uint64_t stripe_size = vd.stripe_size;
 +    if (stripe_size == 0)
@@ -45848,7 +45870,7 @@ index 0000000..ac76933
 +
 +Raid0Stream::Mapped Raid0Stream::map(uint64_t offset) const {
 +    /* RAID0 mapping, the historical md read arithmetic, kept as is: the
-+     * member is looked up by KEY `stripe % width` in the zone's role-keyed device dict, and the
++     * member is looked up by KEY `stripe % width` in the zone's role-keyed device map, and the
 +     * zone's dev_start is not added -- both only matter for multi-zone (unequal-size) sets. */
 +    const uint64_t stripe_size = m_vd.stripe_size;
 +    uint64_t offset_in_zone = 0;
@@ -45886,7 +45908,7 @@ index 0000000..ac76933
 +                {pos, read_length, "disk " + std::to_string(m.disk_idx) + " missing from disk_map (RAID0: no redundancy)"});
 +        } else {
 +            /* sector retry: a present member whose read of the
-+             * stripe span fails (OSError or a short read) is re-read sector by sector (512 B,
++             * stripe span fails (a read error or a short read) is re-read sector by sector (512 B,
 +             * aligned to the member), so only the sectors that do not read become failures and
 +             * every other byte of the span is served (without the retry, one bad sector would fail
 +             * its whole chunk span). This also localizes a failure of a stacked member, e.g. a RAID1
@@ -45992,12 +46014,12 @@ index 0000000..ac76933
 +
 +bool Raid10Stream::read_stripe_copy(int dev, uint64_t off_on_disk_stripe, size_t read_length,
 +                                    std::vector<uint8_t> &data, int &used_dev, std::string &last_error) const {
-+    /* _read_stripe_copy: near-copies-only fallback; far/offset layouts read the primary only. */
++    /* near copies only; far/offset layouts read the primary only. */
 +    last_error = "None";
 +    for (int cand : candidates(dev)) {
 +        auto it = m_vd.disk_map.find(cand);
 +        if (it == m_vd.disk_map.end()) {
-+            last_error = std::to_string(cand); /* str(KeyError(candidate_dev)) */
++            last_error = std::to_string(cand); /* the reason text is the missing role number */
 +            continue;
 +        }
 +        RawRead rr = raw_read(it->second, it->second.offset + off_on_disk_stripe, read_length);
@@ -46310,10 +46332,10 @@ index 0000000..ae19525
 +#endif
 diff --git a/tsk/raid/raidstreams_internal.hpp b/tsk/raid/raidstreams_internal.hpp
 new file mode 100644
-index 0000000..3fbab31
+index 0000000..31948c1
 --- /dev/null
 +++ b/tsk/raid/raidstreams_internal.hpp
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,239 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -46480,7 +46502,7 @@ index 0000000..3fbab31
 +    const char *recovered_kind() const override { return "parity_reconstruction"; }
 +    std::string describe() const override { return "RAID456Stream(" + m_vd.name + ")"; }
 +
-+    /* _get_stripe_read_info; pd/qd = -1 for none */
++    /* where a volume offset lives: stripe, offset in the stripe, data disk dd, parity disks pd/qd (-1 for none) */
 +    struct Info {
 +        uint64_t stripe;
 +        uint64_t offset_in_stripe;
@@ -46490,11 +46512,13 @@ index 0000000..3fbab31
 +    Info stripe_read_info(uint64_t offset) const;
 +    const VirtualDisk &vd() const { return m_vd; }
 +    int max_degraded() const { return m_max_degraded; }
-+    /* member-set identity: _get_row_layout(row) -> (slot_to_disk, pd, qd; -1 for None), for md's member-set
++    /* member-set identity: the layout of one row (slot_to_disk, coef, pd, qd; -1 for none), for md's member-set
 +     * parity sample (purely additive) */
-+    void row_layout_of(uint64_t stripe, std::vector<int> &slot_to_disk, int &pd, int &qd) const {
++    void row_layout_of(uint64_t stripe, std::vector<int> &slot_to_disk, std::vector<int> &coef, int &pd,
++                       int &qd) const {
 +        Row r = row_layout(stripe);
 +        slot_to_disk = r.slot_to_disk;
++        coef = r.coef;
 +        pd = r.pd;
 +        qd = r.qd;
 +    }
@@ -46507,6 +46531,9 @@ index 0000000..3fbab31
 +    using Block = std::vector<uint8_t>;
 +    struct Row {
 +        std::vector<int> slot_to_disk;
++        /* Q coefficient exponent per slot: the slot number, or for DDF layouts the physical disk
++         * index (the syndrome runs over all disks in physical order, P and Q counted as zero) */
++        std::vector<int> coef;
 +        int pd, qd;
 +    };
 +
@@ -46550,7 +46577,7 @@ index 0000000..3fbab31
 +#endif
 diff --git a/tsk/raid/raidz.cpp b/tsk/raid/raidz.cpp
 new file mode 100644
-index 0000000..331637a
+index 0000000..0ea8c15
 --- /dev/null
 +++ b/tsk/raid/raidz.cpp
 @@ -0,0 +1,3830 @@
@@ -46715,12 +46742,12 @@ index 0000000..331637a
 +    SourcePtr m_s;
 +};
 +
-+/* _StaticReader: one already-known column's bytes at base_offset. */
++/* One already-known column's bytes, starting at base_offset. */
 +class StaticIO : public ChildIO {
 +  public:
 +    StaticIO(Bytes data, uint64_t base) : m_data(std::move(data)), m_base(base) {}
 +    Bytes read(uint64_t off, uint64_t n) override {
-+        /* data[start : start + n], clamped to the column's bytes */
++        /* n bytes from start, clamped to the column's bytes */
 +        if (off < m_base)
 +            return Bytes(); /* never happens: callers read inside the column */
 +        uint64_t start = off - m_base;
@@ -46853,7 +46880,7 @@ index 0000000..331637a
 +        x = t.t[x];
 +}
 +
-+/* xor_prefix: base with overlay XORed into its first overlay.size() bytes */
++/* base with overlay XORed into its first overlay.size() bytes */
 +void xor_prefix(Bytes &base, const Bytes &overlay) {
 +    const size_t n = std::min(base.size(), overlay.size());
 +    for (size_t i = 0; i < n; i++)
@@ -47386,7 +47413,7 @@ index 0000000..331637a
 +    std::vector<std::pair<std::string, Bytes>> out;
 +    if (n_missing > avail.size())
 +        return out;
-+    /* itertools.combinations(avail, n_missing), lexicographic */
++    /* every n_missing-element combination of avail, in lexicographic order */
 +    std::vector<size_t> idx(n_missing);
 +    for (size_t i = 0; i < n_missing; i++)
 +        idx[i] = i;
@@ -47630,7 +47657,7 @@ index 0000000..331637a
 +        if (candidates.empty() && refine) {
 +            /* 512-byte re-solve: re-solve this sector position in min_sector pieces, each
 +             * from the columns (parity included) readable over that piece alone. Used only if some
-+             * piece is rebuilt; otherwise the whole-sector result below is kept verbatim. */
++             * piece is rebuilt; otherwise the whole-sector result below is kept unchanged. */
 +            struct Piece {
 +                uint64_t lo;
 +                RaidzMap sub;
@@ -47797,7 +47824,7 @@ index 0000000..331637a
 +            for (int i : e.missing) {
 +                const Bytes a = col_slice(e.sub_data_cols, ref, i), b = col_slice(e.sub_data_cols, other, i);
 +                for (const auto &h : e.holes.at(i)) {
-+                    /* a[lo:hi] != b[lo:hi], each slice clamped to its bytes */
++                    /* do a and b differ over [lo, hi), each range clamped to its own length */
 +                    auto sl = [&](const Bytes &x) {
 +                        const uint64_t s = std::min<uint64_t>(h.first, x.size()), t = std::min<uint64_t>(h.second, x.size());
 +                        return Bytes(x.begin() + long(s), x.begin() + long(std::max(s, t)));
@@ -48426,7 +48453,7 @@ index 0000000..331637a
 +    return v;
 +}
 +
-+/* blocks[i]["cksum"] as exact words (nullopt: absent / null / empty, i.e. blk.get("cksum") falsy) */
++/* each block's "cksum" as exact words (nullopt: absent, null or empty) */
 +std::vector<std::optional<raidz::CksumWords>> exact_cksums(const std::string &path, size_t nblocks) {
 +    std::ifstream f(path, std::ios::binary);
 +    if (!f)
@@ -49153,7 +49180,7 @@ index 0000000..331637a
 + * The volume: RaidzStream with fixed row_size rows. --opt keys:
 + *   addresses=<vdev_addresses.json>  row i at blocks[i][1] (dva offset), row_size = datablksz,
 + *                                    size = n_rows * row_size, every block must be an uncompressed
-+ *                                    full row (as cmd_read refuses otherwise); oracle-assisted,
++ *                                    full row (any other block is refused); oracle-assisted,
 + *                                    and the meta says so.
 + *   row_size=<bytes>                 without addresses: rows packed from DVA 0 at
 + *                                    compute_row_asize() strides (RaidzStream's own assumption);
@@ -49184,7 +49211,7 @@ index 0000000..331637a
 +
 +/* The on-disk XDR packed nvlist. */
 +struct Value;
-+using List = std::vector<std::pair<std::string, Value>>; /* insertion order; dict semantics on lookup */
++using List = std::vector<std::pair<std::string, Value>>; /* insertion order; one entry per key */
 +struct Value {
 +    enum Kind { Bool, UInt, Int, Str, Bytes, StrArr, IntArr, ListV, ListArr } kind = Bool;
 +    uint64_t u = 0;
@@ -49331,7 +49358,7 @@ index 0000000..331637a
 +        bool replaced = false;
 +        for (auto &kv : *out)
 +            if (kv.first == name) {
-+                kv.second = v; /* a dict: the later value wins, the key keeps its place */
++                kv.second = v; /* a repeated name: the later value wins, the key keeps its place */
 +                replaced = true;
 +            }
 +        if (!replaced)
@@ -50386,7 +50413,7 @@ index 0000000..331637a
 +
 diff --git a/tsk/raid/raidz.hpp b/tsk/raid/raidz.hpp
 new file mode 100644
-index 0000000..1a92dbb
+index 0000000..4e91fb6
 --- /dev/null
 +++ b/tsk/raid/raidz.hpp
 @@ -0,0 +1,367 @@
@@ -50590,7 +50617,7 @@ index 0000000..1a92dbb
 +    std::vector<RowFailure> failures;     /* sorted by (off, len, reason) */
 +    std::optional<std::string> detail;    /* nullopt when nothing was rebuilt */
 +    std::vector<ServedPosition> served;   /* served (not rejected) rebuilt holes, entry order */
-+    size_t n_rebuilt = 0;                 /* len(rebuilt) */
++    size_t n_rebuilt = 0;                 /* number of rebuilt sector positions */
 +    size_t n_unsolved = 0;
 +};
 +
@@ -50759,7 +50786,7 @@ index 0000000..1a92dbb
 +#endif
 diff --git a/tsk/raid/snapraid.cpp b/tsk/raid/snapraid.cpp
 new file mode 100644
-index 0000000..baeb468
+index 0000000..d517b2f
 --- /dev/null
 +++ b/tsk/raid/snapraid.cpp
 @@ -0,0 +1,1323 @@
@@ -51520,7 +51547,7 @@ index 0000000..baeb468
 +    meta["hash_algo"] = S->cf.hash_algo ? Json(*S->cf.hash_algo) : Json();
 +
 +    /* which member is which data disk / parity, from the members' own filesystem UUIDs (earlier
-+     * versions: a dict over every member, the later member winning); never an excluded member, and a
++     * versions: a map over every member, the later member winning); never an excluded member, and a
 +     * disk uuid two members carry is a slot claimed twice */
 +    std::vector<size_t> remaining;
 +    for (size_t k = 0; k < K; ++k)
@@ -51605,7 +51632,7 @@ index 0000000..baeb468
 +            err = "[Errno 2] No such file or directory: '" + sp->parity_absent + "'";
 +            return nullptr;
 +        }
-+        if (bs == 0) /* a zero block size raises ParityError (not caught) */
++        if (bs == 0) /* a zero block size throws ParityError (not caught) */
 +            throw ParityError("Invalid block_size 0");
 +        auto m = sp->mem[sp->parity_member];
 +        TSK_FS_FILE *f = m->file("/" + sp->parity_name, err);
@@ -51970,7 +51997,7 @@ index 0000000..baeb468
 +        if (cf.get_file(d, q))
 +            return {d, q};
 +        if (cf.disk_by_name(d))
-+            return {d, p}; /* recover_file_partial raises RecoveryError */
++            return {d, p}; /* recover_file_partial throws RecoveryError */
 +    }
 +    std::string q = t;
 +    while (!q.empty() && q[0] == '/')
@@ -52088,7 +52115,7 @@ index 0000000..baeb468
 +} // namespace tsk_raid
 diff --git a/tsk/raid/snapraid_array.hpp b/tsk/raid/snapraid_array.hpp
 new file mode 100644
-index 0000000..4221ac1
+index 0000000..b1477c6
 --- /dev/null
 +++ b/tsk/raid/snapraid_array.hpp
 @@ -0,0 +1,802 @@
@@ -52161,7 +52188,7 @@ index 0000000..4221ac1
 +    }
 +};
 +
-+/* DiskSource.read_block: the block_idx-th block_size-byte block of `path` as it sits on the disk
++/* DiskReader::read_block: the block_idx-th block_size-byte block of `path` as it sits on the disk
 + * now, zero-padded to block_size (the file's bytes are min(block_size, file_size - offset), with
 + * file_size the CONTENT FILE's size; a live file shorter than that reads short and is padded). */
 +/* (data, unreadable block-relative [start, end) ranges) of one ranged read */
@@ -52176,7 +52203,7 @@ index 0000000..4221ac1
 +     * on the whole block when part of it is unreadable. ok: data = the block zero-padded to
 +     * block_size (zero over `bad`), bad = the block-relative byte ranges (within the file's bytes of
 +     * this block) that could not be read, exact to `granule` (block-relative granules). Not ok: a
-+     * metadata error (inode / extent map), as read_block raises. The default (a reader without
++     * metadata error (inode / extent map), as read_block reports it. The default (a reader without
 +     * ranged reads, e.g. the in-memory test disks): the whole block, or nothing. */
 +    virtual ReadOutcome read_block_ranges(const std::string &path, uint64_t block_idx, uint64_t block_size,
 +                                          uint64_t file_size, uint64_t granule, Ranges &bad) {
@@ -52186,7 +52213,7 @@ index 0000000..4221ac1
 +    }
 +};
 +
-+/* ParityFile.read_block: block_size bytes at position * block_size; past the end -> zeros, short
++/* ParityReader::read_block: block_size bytes at position * block_size; past the end -> zeros, short
 + * -> zero padded. */
 +class ParityReader {
 +  public:
@@ -52200,7 +52227,7 @@ index 0000000..4221ac1
 +    }
 +};
 +
-+/* SnapraidArray._parity_file(): opened lazily; on failure returns nullptr and sets err. */
++/* The parity file, opened lazily; on failure returns nullptr and sets err. */
 +using ParityOpener = std::function<std::shared_ptr<ParityReader>(std::string &err)>;
 +
 +struct UnrecoverableBlock {
@@ -52246,7 +52273,7 @@ index 0000000..4221ac1
 +}
 +
 +inline void xor_into(std::vector<uint8_t> &acc, const std::vector<uint8_t> &d) {
-+    /* _xor_into: XOR of the two as little-endian integers, truncated to len(acc) */
++    /* acc ^= d, byte by byte; acc keeps its length (a shorter d XORs only its own bytes) */
 +    size_t n = std::min(acc.size(), d.size());
 +    for (size_t i = 0; i < n; ++i)
 +        acc[i] ^= d[i];
@@ -52480,7 +52507,7 @@ index 0000000..4221ac1
 +        return res;
 +    }
 +
-+    /* _verify: (True|False, why) or (None, why) */
++    /* (true or false, why) when the stored hash decides, (nullopt, why) when it cannot */
 +    std::pair<std::optional<bool>, std::string> verify(const Block &block, const uint8_t *data, uint64_t n) const {
 +        if (!block.hash)
 +            return {std::nullopt, "UNVERIFIED: no hash stored for this block (state " + py_repr_str(block.state) + ")"};
@@ -52513,7 +52540,7 @@ index 0000000..4221ac1
 +        return false;
 +    }
 +
-+    /* _ranges_of */
++    /* one data block of `path` on `disk`, by byte ranges: zero-padded data and the unreadable ranges */
 +    Ranged ranges_of(const std::string &disk, const std::string &path, uint64_t idx, uint64_t size, uint64_t granule) {
 +        const uint64_t bs = m_c.block_size;
 +        const uint64_t want = size > idx * bs ? std::min(bs, size - idx * bs) : 0;
@@ -52535,7 +52562,7 @@ index 0000000..4221ac1
 +        return r;
 +    }
 +
-+    /* _parity_ranges */
++    /* the parity block at `position`, by byte ranges */
 +    Ranged parity_ranges(std::shared_ptr<ParityReader> &parity, uint64_t position, uint64_t granule) {
 +        const uint64_t bs = m_c.block_size;
 +        Ranged r;
@@ -52570,7 +52597,7 @@ index 0000000..4221ac1
 +        std::copy(data.begin(), data.begin() + long(bs), out.begin() + long(i * bs));
 +    }
 +
-+    /* _recover_block_ranges: block i of target, byte range by byte range */
++    /* rebuild block i of target, byte range by byte range */
 +    void recover_block_ranges(const FileEntry &target, const std::string &disk_name, size_t i, const Block &block,
 +                              uint64_t granule, std::shared_ptr<ParityReader> &parity,
 +                              const std::map<uint64_t, const DiskMapping *> &disks_by_index, std::vector<uint8_t> &out,
@@ -52801,7 +52828,7 @@ index 0000000..4221ac1
 +        return r;
 +    }
 +
-+    /* _owners_at: ContentFile.block_owners_at from an index built once (same owners, same order) */
++    /* the owners (data disk, file, block index) of parity position `position`, from an index built once over the content file (content-file order) */
 +    const std::vector<Owner> &owners_at(uint64_t position) {
 +        if (!m_owner_built) {
 +            for (const auto &f : m_c.files)
@@ -52871,7 +52898,7 @@ index 0000000..4221ac1
 +
 +inline void spans_of(const FileEntry &f, const PartialRecovery &res, uint64_t bs, std::vector<FailSpan> &fails,
 +                     std::vector<RecSpan> &recs) {
-+    std::map<uint64_t, uint64_t> idx_of; /* position -> block index (last wins, as a dict) */
++    std::map<uint64_t, uint64_t> idx_of; /* position -> block index (last wins) */
 +    for (size_t i = 0; i < f.blocks.size(); ++i)
 +        idx_of[f.blocks[i].position] = i;
 +    for (const auto &x : res.failures) {
@@ -52896,7 +52923,7 @@ index 0000000..4221ac1
 +#endif
 diff --git a/tsk/raid/snapraid_content.hpp b/tsk/raid/snapraid_content.hpp
 new file mode 100644
-index 0000000..e611f31
+index 0000000..cfd0a72
 --- /dev/null
 +++ b/tsk/raid/snapraid_content.hpp
 @@ -0,0 +1,545 @@
@@ -52912,12 +52939,12 @@ index 0000000..e611f31
 + *   - tags f i h d s a r c C z y x m M P Q N, anything else is an error;
 + *   - the trailing 'N' tag's CRC32C covers every byte before the 4 CRC bytes (the 'N' included).
 + *
-+ * Strict: every malformed record raises an error with a fixed message (bytes and characters
++ * Strict: every malformed record throws an error with a fixed message (bytes and characters
 + * in messages are quoted in Python repr() notation by py_repr_*). Two inputs that a naive
 + * parser cannot finish are rejected:
-+ *   (1) a zero run count in an 'i' or 'h' record (v_pos would never advance) raises
++ *   (1) a zero run count in an 'i' or 'h' record (v_pos would never advance) throws
 + *       InvalidContentFileError (upstream state.c rejects it too);
-+ *   (2) a varint whose value does not fit 64 bits raises InvalidContentFileError.
++ *   (2) a varint whose value does not fit 64 bits throws InvalidContentFileError.
 + * Strings are kept as their raw bytes.
 + */
 +#ifndef TSK_RAID_SNAPRAID_CONTENT_HPP
@@ -53447,7 +53474,7 @@ index 0000000..e611f31
 +#endif
 diff --git a/tsk/raid/snapraid_hash.hpp b/tsk/raid/snapraid_hash.hpp
 new file mode 100644
-index 0000000..8ed5ff5
+index 0000000..a326c72
 --- /dev/null
 +++ b/tsk/raid/snapraid_hash.hpp
 @@ -0,0 +1,164 @@
@@ -53589,7 +53616,7 @@ index 0000000..8ed5ff5
 +    return std::vector<uint8_t>(d.begin(), d.begin() + n);
 +}
 +
-+/* hash_unavailable_reason: why no hash can be computed; the algorithm is quoted ('metro' / None). */
++/* why no hash can be computed; the algorithm is quoted ('metro'), or None when unset. */
 +inline std::string hash_unavailable_reason(const std::optional<std::string> &algo,
 +                                           const std::optional<std::vector<uint8_t>> &seed) {
 +    if (!seed || seed->size() < 16)
@@ -53617,7 +53644,7 @@ index 0000000..8ed5ff5
 +#endif
 diff --git a/tsk/raid/zfs_walk.cpp b/tsk/raid/zfs_walk.cpp
 new file mode 100644
-index 0000000..48c94d1
+index 0000000..9ec84d8
 --- /dev/null
 +++ b/tsk/raid/zfs_walk.cpp
 @@ -0,0 +1,2920 @@
@@ -53701,7 +53728,7 @@ index 0000000..48c94d1
 +
 +namespace zfswalk {
 +
-+/* ---------------------------------------------------------------- small Python-isms */
++/* ---------------------------------------------------------------- error types and small helpers */
 +
 +/* a decompression failure (invalid data, an unsupported compression, a truncated stream),
 + * caught around decompress(). The text is the error message. */
@@ -53747,7 +53774,7 @@ index 0000000..48c94d1
 +uint64_t shr(uint64_t v, uint64_t s) { return s >= 64 ? 0 : v >> s; }
 +
 +std::string utf8_replace(const std::string &raw) {
-+    /* CPython's UTF-8 decoder with errors="replace": one U+FFFD per maximal invalid subpart */
++    /* UTF-8 decoding with replacement: each maximal invalid subpart becomes one U+FFFD */
 +    static const std::string R = "\xEF\xBF\xBD";
 +    std::string out;
 +    const auto *s = reinterpret_cast<const unsigned char *>(raw.data());
@@ -53819,7 +53846,7 @@ index 0000000..48c94d1
 +struct BP {
 +    uint64_t lsize = 0, psize = 0;
 +    int compress = 0;
-+    int checksum = -1; /* None for embedded */
++    int checksum = -1; /* -1 for an embedded block (no checksum) */
 +    int type = 0, level = 0;
 +    uint64_t birth = 0, fill = 0;
 +    bool embedded = false;
@@ -53957,8 +53984,8 @@ index 0000000..48c94d1
 +    const size_t n = std::min<size_t>(src.size() - 4, csize);
 +    Bytes out(dlen);
 +    /* LZ4 block decompression with a known output size: LZ4_decompress_safe into a
-+     * dlen-byte buffer, the result trimmed to what was written; a negative return raises
-+     * LZ4BlockError, which no caller catches (NOTE: the bundled lz4 1.7.0 accepts exactly
++     * dlen-byte buffer, the result trimmed to what was written; a negative return throws
++     * an "LZ4BlockError: ..." error, which no caller catches (NOTE: the bundled lz4 1.7.0 accepts exactly
 +     * the valid streams). */
 +    const int r = LZ4_decompress_safe(reinterpret_cast<const char *>(src.data() + 4), reinterpret_cast<char *>(out.data()),
 +                                      int(n), int(dlen));
@@ -54015,7 +54042,7 @@ index 0000000..48c94d1
 +            return {out, "match refers to output before the start of the stream"};
 +        const size_t start = out.size() - off;
 +        for (size_t j = 0; j < match; j++) {
-+            if (start + j >= out.size()) /* offset 0: an uncaught IndexError */
++            if (start + j >= out.size()) /* offset 0: an "IndexError" error that no caller catches */
 +                throw std::runtime_error("IndexError: bytearray index out of range");
 +            out.push_back(out[start + j]);
 +        }
@@ -54039,14 +54066,14 @@ index 0000000..48c94d1
 +}
 +
 +bool fl4_eq(const Bytes &raw, const raidz::CksumWords &ck) {
-+    if (raw.size() % 4) /* np.frombuffer(..., "<u4") raises ValueError: uncaught */
++    if (raw.size() % 4) /* a length that is not a multiple of 4: a "ValueError" error that no caller catches */
 +        throw std::runtime_error("ValueError: buffer size must be a multiple of element size");
 +    return raidz::fletcher4(raw.data(), raw.size()) == ck;
 +}
 +
 +/* ---------------------------------------------------------------- sources */
 +
-+/* _StaticReader(data, base_offset) as a Source: bytes at [base, base+len) */
++/* known bytes as a Source: data at [base, base+len) */
 +class StaticSource : public Source {
 +  public:
 +    StaticSource(Bytes d, uint64_t base) : m_d(std::move(d)), m_base(base) {}
@@ -54141,7 +54168,7 @@ index 0000000..48c94d1
 +        return "members " + py_list(std::vector<int>(allowed.begin(), allowed.end()));
 +    }
 +
-+    /* SurvivorReader.read() */
++    /* one block pointer's data, read from the surviving children */
 +    ReadResult survivor_read(const BP &bp);
 +};
 +
@@ -54551,7 +54578,7 @@ index 0000000..48c94d1
 +            return Bytes();
 +        PartialRead pr = s->read_partial(off, size_t(n));
 +        if (!pr.failures.empty())
-+            return std::nullopt; /* OSError (or short at EOF) */
++            return std::nullopt; /* a read failure (or short at EOF) */
 +        return std::move(pr.data);
 +    };
 +    const auto dcs = rmap.data_columns();
@@ -54632,7 +54659,7 @@ index 0000000..48c94d1
 +        Bytes sb;
 +        try {
 +            sb = raidz::read_row(sub, sch);
-+        } catch (const std::exception &exc) { /* RAIDZError / OSError */
++        } catch (const std::exception &exc) { /* RAIDZError or a read error */
 +            for (size_t i = 0; i < sdc.size(); i++) {
 +                const RaidzColumn &c = sdc[i];
 +                if (c.size == 0)
@@ -54715,7 +54742,7 @@ index 0000000..48c94d1
 +        if (!m_base) {
 +            t = read_row_tolerant_c3eb222(rm, m_ch, sec);
 +        } else {
-+            /* _read_row_base: read_row, else read_row_partial */
++            /* read_row, else read_row_partial */
 +            try {
 +                t.data = raidz::read_row(rm, m_ch);
 +                bool miss = false;
@@ -54797,7 +54824,7 @@ index 0000000..48c94d1
 +ReadResult MirrorReader::read(const BP &bp) {
 +    if (bp.embedded || bp.is_hole())
 +        return survivor_read(bp);
-+    /* mirror.read_block(bp, children, ashift, nchildren) */
++    /* a mirror read: each DVA, child by child, until a copy is accepted */
 +    const bool verifiable = bp.checksum == ZIO_CHECKSUM_FLETCHER_4 && bp.has_cksum;
 +    const uint64_t size = aligned_psize(bp, ashift);
 +    std::vector<std::string> rejected;
@@ -55567,7 +55594,7 @@ index 0000000..48c94d1
 +
 +/* ---------------------------------------------------------------- output helpers */
 +
-+/* json.dumps(obj, separators=(",", ":")) */
++/* compact JSON (no spaces after ',' and ':') */
 +std::string compact(const Json &j) {
 +    switch (j.type()) {
 +    case Json::Type::Array: {
@@ -56004,7 +56031,7 @@ index 0000000..48c94d1
 +            const std::vector<int64_t> g = *geos.begin();
 +            try {
 +                cfg.reset(new draid::DraidConfig(int(g[0]), int(g[1]), int(g[2]), int(g[3]), int(g[4]), int(g[5])));
-+                perms = std::make_shared<const draid::Perms>(cfg->perms()); /* raises unless the table verifies */
++                perms = std::make_shared<const draid::Perms>(cfg->perms()); /* throws unless the table verifies */
 +            } catch (const RAIDZError &e) {
 +                throw std::runtime_error(std::string("RAIDZError: ") + e.what());
 +            }
@@ -56543,7 +56570,7 @@ index 0000000..48c94d1
 +} // namespace tsk_raid
 diff --git a/tsk/raid/zfs_walk.hpp b/tsk/raid/zfs_walk.hpp
 new file mode 100644
-index 0000000..721143c
+index 0000000..3d590d3
 --- /dev/null
 +++ b/tsk/raid/zfs_walk.hpp
 @@ -0,0 +1,88 @@
@@ -56598,7 +56625,7 @@ index 0000000..721143c
 +    Json geometry;                     /* {ashift, nparity, dcols, type} */
 +    Json provenance;                   /* {partition_geometry_source, label_used, role_source} */
 +    /* dRAID walk: per image index with a readable label, the tuple the parse walk's dRAID reader
-+     * reads off that label's vdev_tree -- (len(children), nparity, draid_ndata, draid_nspares,
++     * reads off that label's vdev_tree -- (number of children, nparity, draid_ndata, draid_nspares,
 +     * draid_ngroups, ashift) -- or, where one of those keys is absent, a KeyError text */
 +    std::map<size_t, std::vector<int64_t>> draid_label;
 +    std::map<size_t, std::string> draid_label_error;
@@ -56628,7 +56655,7 @@ index 0000000..721143c
 +std::vector<uint8_t> lz4_decompress(const std::vector<uint8_t> &src, size_t dlen);
 +/** lz4_decompress_truncated(): (output, why_it_stopped) */
 +std::pair<std::vector<uint8_t>, std::string> lz4_decompress_truncated(const std::vector<uint8_t> &src, size_t dlen);
-+/** bytes.decode("utf-8", "replace") */
++/** UTF-8 decoding, each maximal invalid subpart replaced by one U+FFFD */
 +std::string utf8_replace(const std::string &raw);
 +} // namespace zfswalk
 +
