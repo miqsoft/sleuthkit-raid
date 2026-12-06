@@ -212,8 +212,9 @@ SourcePtr stream_or_skip(const VirtualDisk &vd) {
 
 Bytes data_dir_file(const std::string &name) {
     std::string here = __FILE__;
-    std::string dir = here.substr(0, here.find_last_of('/') + 1);
-    std::ifstream f(dir + "data/" + name, std::ios::binary);
+    std::string dir = here.substr(0, here.find_last_of('/') + 1) + "data/";
+    if (const char *e = getenv("TSK_RAID_TEST_DATA"); e && *e) dir = std::string(e) + "/";
+    std::ifstream f(dir + name, std::ios::binary);
     REQUIRE(f.good());
     return Bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
 }
@@ -226,8 +227,9 @@ Bytes member_with_mpb(const Bytes &mpb, size_t size = 64 * 1024) {
 }
 
 std::string scratch_dir() {
-    const char *e = getenv("RAID_TEST_SCRATCH");
-    return e && *e ? std::string(e) : std::string("test/raid");
+    for (const char *v : {"RAID_TEST_SCRATCH", "TSK_RAID_TEST_TMP", "RAID_TEST_TMPDIR"})
+        if (const char *e = getenv(v); e && *e) return std::string(e);
+    return std::string("test/raid");
 }
 
 struct TempFiles {

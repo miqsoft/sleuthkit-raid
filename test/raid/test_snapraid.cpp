@@ -13,6 +13,7 @@
 #include "tsk/raid/snapraid_content.hpp"
 #include "tsk/raid/snapraid_hash.hpp"
 
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <set>
@@ -1025,14 +1026,26 @@ TEST_CASE("snapraid: a stale co-owner is still rejected by the block hash", "[sn
     CHECK(all_zero(res.data, 0, res.data.size()));
 }
 
+/* the bundled ddrescue mapfiles of the corpus-gated bad-sector cells: test/raid/data/mapfiles/<variant>/<tier>/<pattern>/diskN.map */
+static std::string mapfiles_dir() {
+    if (const char *e = std::getenv("TSK_RAID_TEST_DATA"))
+        return std::string(e) + "/mapfiles";
+    for (const char *c : {"test/raid/data", "../test/raid/data", "../../test/raid/data", "data"}) {
+        std::ifstream f(std::string(c) + "/mapfiles/c1_mdadm_raid0/clean_realistic/single/disk0.map");
+        if (f)
+            return std::string(c) + "/mapfiles";
+    }
+    return "test/raid/data/mapfiles";
+}
+
 TEST_CASE("snapraid: one unreadable content-file copy does not abort the call (corpus-gated)", "[snapraid][per_sector]") {
     const std::string tier = std::string(getenv("RAID_CORPUS") ? getenv("RAID_CORPUS") : "corpus") + "/c5_snapraid/clean_realistic/";
-    const std::string map = std::string(getenv("RAID_EVAL_REPO") ? getenv("RAID_EVAL_REPO") : "eval") + "/testbed/logs/V8BSALL/lanes/S/d3_probe/m0c.map";
+    const std::string map = mapfiles_dir() + "/c5_snapraid/clean_realistic/content_copy_unreadable/disk0.map";
     if (!exists(tier + "disk3.raw") || !exists(map)) {
-        WARN("c5_snapraid/clean_realistic or the d3_probe bad-sector mapfile absent: skipped");
+        WARN("c5_snapraid/clean_realistic or the bad-sector mapfile absent: skipped");
         return;
     }
-    /* the d3_probe bad-sector probe: 512 B of disk0's /.snapraid.content unreadable (m0c.map) */
+    /* 512 B of disk0's /.snapraid.content unreadable */
     Request req;
     req.format = "snapraid";
     req.images = {tier + "disk0.raw", tier + "disk1.raw", tier + "disk2.raw", tier + "disk3.raw"};

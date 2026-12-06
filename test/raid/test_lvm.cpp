@@ -511,7 +511,9 @@ TEST_CASE("lvm: corpus fixture c3_lvm_raid5/clean_realistic (matches the Dissect
 namespace {
 
 std::string ltmp_dir() {
-    const char *e = std::getenv("TSK_RAID_TEST_TMP");
+    if (const char *e = std::getenv("TSK_RAID_TEST_TMP"))
+        return e;
+    const char *e = std::getenv("RAID_TEST_TMPDIR");
     return e ? e : ".";
 }
 
@@ -625,11 +627,23 @@ TEST_CASE("lvm: lvm_open_volume end to end (raid5 legs, missing PV, linear and s
 
 #include <sys/stat.h>
 
+/* the bundled ddrescue mapfiles of the corpus-gated bad-sector cells: test/raid/data/mapfiles/<variant>/<tier>/<pattern>/diskN.map */
+static std::string mapfiles_dir() {
+    if (const char *e = std::getenv("TSK_RAID_TEST_DATA"))
+        return std::string(e) + "/mapfiles";
+    for (const char *c : {"test/raid/data", "../test/raid/data", "../../test/raid/data", "data"}) {
+        std::ifstream f(std::string(c) + "/mapfiles/c1_mdadm_raid0/clean_realistic/single/disk0.map");
+        if (f)
+            return std::string(c) + "/mapfiles";
+    }
+    return "test/raid/data/mapfiles";
+}
+
 TEST_CASE("lvm: SHR stacks md under LVM in file mode; --format lvm falls back to it (corpus-gated)", "[lvm][shr]") {
     const std::string c = std::string(getenv("RAID_CORPUS") ? getenv("RAID_CORPUS") : "corpus") + "/c3_shr_replica/clean_realistic/";
-    const std::string a = std::string(getenv("RAID_EVAL_REPO") ? getenv("RAID_EVAL_REPO") : "eval") + "/testbed/logs/V8BSALL/artifacts/c3_shr_replica/clean_realistic/";
+    const std::string a = mapfiles_dir() + "/c3_shr_replica/clean_realistic/";
     struct stat st;
-    if (::stat((c + "disk2.raw").c_str(), &st) != 0 || ::stat((a + "overlap_control/ddr/disk0.map").c_str(), &st) != 0) {
+    if (::stat((c + "disk2.raw").c_str(), &st) != 0 || ::stat((a + "overlap_control/disk0.map").c_str(), &st) != 0) {
         WARN("c3_shr_replica corpus or bad-sector artifacts absent: skipped");
         return;
     }
@@ -640,7 +654,7 @@ TEST_CASE("lvm: SHR stacks md under LVM in file mode; --format lvm falls back to
         r.target_path = "/fixtures/realistic/bin/x86_64-linux-gnu-lto-dump-12";
         for (int i = 0; i < 3; i++) {
             r.images.push_back(c + "disk" + std::to_string(i) + ".raw");
-            std::string m = pattern.empty() ? "-" : a + pattern + "/ddr/disk" + std::to_string(i) + ".map";
+            std::string m = pattern.empty() ? "-" : a + pattern + "/disk" + std::to_string(i) + ".map";
             struct stat ms;
             if (m != "-" && ::stat(m.c_str(), &ms) != 0) /* an undamaged member was not ddrescued */
                 m = "-";

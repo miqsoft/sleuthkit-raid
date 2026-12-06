@@ -610,10 +610,9 @@ TEST_CASE("md nested: RAID0 over two RAID1 legs is detected and read; a lost leg
 }
 
 /* ---- md file mode for RAID0 / RAID1 / RAID10 / nested (corpus-gated, read-only) ------------------
- * The bad-sector evidence: the clean corpus members with the cell's committed ddrescue mapfiles
- * (bad-sector artifacts in the evaluation repository, <variant>/<tier>/<pattern>/ddr/diskN.map). Expected
- * values are the committed bad_sectors_all_variants.csv rows of the Dissect extension's readers
- * (truly_lost_bytes, all exact), a cross-check against our Dissect extension, not an independent reference. */
+ * The bad-sector evidence: the clean corpus members with the cell's ddrescue mapfiles (bundled in
+ * test/raid/data/mapfiles/<variant>/<tier>/<pattern>/diskN.map). Expected values are the lost bytes
+ * the Dissect extension's readers reported for the same cells (all exact), a cross-check against our Dissect extension, not an independent reference. */
 
 #include "tsk/raid/mix_identity.hpp"
 
@@ -621,6 +620,18 @@ namespace {
 
 const char *const CORPUS_TARGET = "/fixtures/realistic/bin/x86_64-linux-gnu-lto-dump-12";
 const char *const CORPUS_TARGET_SHA = "0090ca1feb4e704cb2e8be1690888218fd64fe7896f00a110ccf3ee508722f0a";
+
+/* the bundled ddrescue mapfiles of the corpus-gated bad-sector cells: test/raid/data/mapfiles/<variant>/<tier>/<pattern>/diskN.map */
+static std::string mapfiles_dir() {
+    if (const char *e = std::getenv("TSK_RAID_TEST_DATA"))
+        return std::string(e) + "/mapfiles";
+    for (const char *c : {"test/raid/data", "../test/raid/data", "../../test/raid/data", "data"}) {
+        std::ifstream f(std::string(c) + "/mapfiles/c1_mdadm_raid0/clean_realistic/single/disk0.map");
+        if (f)
+            return std::string(c) + "/mapfiles";
+    }
+    return "test/raid/data/mapfiles";
+}
 
 bool path_exists(const std::string &p) {
     struct stat st;
@@ -634,8 +645,7 @@ Request corpus_cell(const std::string &fmt, const std::string &variant, const st
     r.format = fmt;
     r.target_path = CORPUS_TARGET;
     const std::string c = std::string(getenv("RAID_CORPUS") ? getenv("RAID_CORPUS") : "corpus") + "/" + variant + "/" + tier + "/";
-    const std::string a = std::string(getenv("RAID_EVAL_REPO") ? getenv("RAID_EVAL_REPO") : "eval") + "/testbed/logs/V8BSALL/artifacts/" + variant + "/" + tier + "/" +
-                          pattern + "/ddr/";
+    const std::string a = mapfiles_dir() + "/" + variant + "/" + tier + "/" + pattern + "/";
     if (!pattern.empty() && !path_exists(a))
         return Request{};
     for (int i = 0; i < n; i++) {
