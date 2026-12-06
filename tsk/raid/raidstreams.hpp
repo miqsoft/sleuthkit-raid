@@ -76,7 +76,7 @@ class RaidStream : public Source {
     /* geometry-only prediction of the unrecoverable ranges in [off, off+len)
      * (failure_ranges()); empty vector when the stream does not predict. */
     virtual std::vector<Gap> failure_ranges(uint64_t off, uint64_t len) { (void)off; (void)len; return {}; }
-    virtual const char *stream_class() const = 0;      /* "RAID456Stream", ... (same names as the Dissect extension) */
+    virtual const char *stream_class() const = 0;      /* "RAID456Stream", ... (names of the shared output format) */
     virtual const char *recovered_kind() const { return ""; }
     virtual uint64_t degraded_member_size() const { return 0; }
 };

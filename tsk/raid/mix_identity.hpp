@@ -8,8 +8,8 @@
  * of the others (never reading them), checks every remaining member against the anchor (the
  * member of the newest generation), and refuses a slot claimed twice. Fail closed, disclose.
  *
- * The reason strings are verbatim from the specification. The Dissect extension uses the same
- * strings, so the two readers' outputs can be compared.
+ * The reason strings are verbatim from the specification (the shared output format), so the
+ * outputs of readers that follow it can be compared.
  *
  * The meta keys (specification §Meta) are added to every reader's --out-meta; on a member-set
  * refusal the backend throws MemberSetError (a Refusal: exit 3, no data) carrying them.

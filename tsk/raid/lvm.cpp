@@ -1331,7 +1331,7 @@ TopLv open_top(const Request &req, Json &probe, mix::Info &info) {
         /* Rule 4: a plain LV is served as its PV extents. */
         t.stream = lvm::open_lv(vg, lv);
         probe.push_back("lvm: segment type=" + seg.type + " legs=0 missing_legs=[] (not a RAID segment: the "
-                        "LV's PV extents are mapped directly; the Dissect extension's volume reader refuses here)");
+                        "LV's PV extents are mapped directly)");
         VirtualDisk vd;
         vd.name = seg.name;
         vd.uuid = lv.id;

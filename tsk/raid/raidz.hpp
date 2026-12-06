@@ -256,7 +256,7 @@ Verdict row_verdict(const RowResult &res);
  * after EOF are stored zeros, covered by the block checksum. The scorer counts every 512-byte
  * data sector lying wholly at or past EOF as known (see eof_known_sectors below);
  * the plain read does not use them, so it reports lost what parity plus those zeros rebuild.
- * Contract (the Dissect extension's known-zero rule is the same):
+ * Contract:
  *   1. the row reader takes an optional set of known sectors (eof_known_sectors' definition; never
  *      a sector straddling EOF, none in a compressed block -- the caller decides that);
  *   2. a known sector counts as an available zero sector when a position is solved, which may let a

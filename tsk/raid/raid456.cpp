@@ -17,8 +17,8 @@
  *     independently: equal -> "P and Q rebuilds agree"; different -> the span is a failure with
  *     reason "parity_inconsistent: ..."; otherwise the rebuild is "unverified: ...";
  *   - a short read on a present member is "unavailable" and falls back to parity.
- * RecoveredRange details and failure reasons use the same wording as the Dissect extension,
- * so the two outputs can be compared.
+ * RecoveredRange details and failure reasons use the wording of the shared output format,
+ * so outputs can be compared.
  *
  * GF(2^8): gf256.hpp (0x11d, generator {02}), the field of Linux md's RAID6.
  */

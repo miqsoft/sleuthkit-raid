@@ -2030,8 +2030,7 @@ void inc(Json &j, const std::string &k, int64_t by = 1) { j[k] = Json(j.has(k) ?
  * is written whole and its tail zero-padded, and the padding is covered by the block checksum. Applied
  * only to an uncompressed block (psize == lsize, compression off) whose file size comes from the file's
  * own dnode bonus (never from outside the images); the rebuild is served only with no gap left and the
- * block pointer's fletcher4 matching (raidz::read_row_tolerant_known, the file mode's rule). Same rule
- * as the Dissect extension's walk. */
+ * block pointer's fletcher4 matching (raidz::read_row_tolerant_known, the file mode's rule). */
 struct EofPadResult {
     bool served = false;
     Bytes data;       /* the block's psize bytes when served */

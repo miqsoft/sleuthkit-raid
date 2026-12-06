@@ -8,8 +8,7 @@
  * RAID0 degraded construction, RAID0 read_partial and the failure_ranges() of RAID0/RAID10.
  * RAID0 / RAID10 (and RAID1 as near-n RAID10) read_partial retry a failed span per 512-byte
  * sector.
- * Failure reasons use the same wording as the Dissect extension, so the two outputs can be
- * compared.
+ * Failure reasons use the wording of the shared output format, so outputs can be compared.
  */
 #include "raidstreams.hpp"
 #include "raidstreams_internal.hpp"

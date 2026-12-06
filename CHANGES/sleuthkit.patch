@@ -43423,7 +43423,7 @@ index 0000000..4a91994
 +#endif
 diff --git a/tsk/raid/lvm.cpp b/tsk/raid/lvm.cpp
 new file mode 100644
-index 0000000..b23e065
+index 0000000..5db45fd
 --- /dev/null
 +++ b/tsk/raid/lvm.cpp
 @@ -0,0 +1,1510 @@
@@ -44760,7 +44760,7 @@ index 0000000..b23e065
 +        /* Rule 4: a plain LV is served as its PV extents. */
 +        t.stream = lvm::open_lv(vg, lv);
 +        probe.push_back("lvm: segment type=" + seg.type + " legs=0 missing_legs=[] (not a RAID segment: the "
-+                        "LV's PV extents are mapped directly; the Dissect extension's volume reader refuses here)");
++                        "LV's PV extents are mapped directly)");
 +        VirtualDisk vd;
 +        vd.name = seg.name;
 +        vd.uuid = lv.id;
@@ -47477,7 +47477,7 @@ index 0000000..d41100c
 +} // namespace tsk_raid
 diff --git a/tsk/raid/mix_identity.hpp b/tsk/raid/mix_identity.hpp
 new file mode 100644
-index 0000000..15a1b43
+index 0000000..b8f0d59
 --- /dev/null
 +++ b/tsk/raid/mix_identity.hpp
 @@ -0,0 +1,168 @@
@@ -47491,8 +47491,8 @@ index 0000000..15a1b43
 + * of the others (never reading them), checks every remaining member against the anchor (the
 + * member of the newest generation), and refuses a slot claimed twice. Fail closed, disclose.
 + *
-+ * The reason strings are verbatim from the specification. The Dissect extension uses the same
-+ * strings, so the two readers' outputs can be compared.
++ * The reason strings are verbatim from the specification (the shared output format), so the
++ * outputs of readers that follow it can be compared.
 + *
 + * The meta keys (specification §Meta) are added to every reader's --out-meta; on a member-set
 + * refusal the backend throws MemberSetError (a Refusal: exit 3, no data) carrying them.
@@ -48039,7 +48039,7 @@ index 0000000..4a4ad77
 +#endif
 diff --git a/tsk/raid/raid456.cpp b/tsk/raid/raid456.cpp
 new file mode 100644
-index 0000000..63c20c3
+index 0000000..8976e7c
 --- /dev/null
 +++ b/tsk/raid/raid456.cpp
 @@ -0,0 +1,755 @@
@@ -48062,8 +48062,8 @@ index 0000000..63c20c3
 + *     independently: equal -> "P and Q rebuilds agree"; different -> the span is a failure with
 + *     reason "parity_inconsistent: ..."; otherwise the rebuild is "unverified: ...";
 + *   - a short read on a present member is "unavailable" and falls back to parity.
-+ * RecoveredRange details and failure reasons use the same wording as the Dissect extension,
-+ * so the two outputs can be compared.
++ * RecoveredRange details and failure reasons use the wording of the shared output format,
++ * so outputs can be compared.
 + *
 + * GF(2^8): gf256.hpp (0x11d, generator {02}), the field of Linux md's RAID6.
 + */
@@ -48800,10 +48800,10 @@ index 0000000..63c20c3
 +} // namespace tsk_raid
 diff --git a/tsk/raid/raidstreams.cpp b/tsk/raid/raidstreams.cpp
 new file mode 100644
-index 0000000..e187dd8
+index 0000000..aa05ea1
 --- /dev/null
 +++ b/tsk/raid/raidstreams.cpp
-@@ -0,0 +1,638 @@
+@@ -0,0 +1,637 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -48814,8 +48814,7 @@ index 0000000..e187dd8
 + * RAID0 degraded construction, RAID0 read_partial and the failure_ranges() of RAID0/RAID10.
 + * RAID0 / RAID10 (and RAID1 as near-n RAID10) read_partial retry a failed span per 512-byte
 + * sector.
-+ * Failure reasons use the same wording as the Dissect extension, so the two outputs can be
-+ * compared.
++ * Failure reasons use the wording of the shared output format, so outputs can be compared.
 + */
 +#include "raidstreams.hpp"
 +#include "raidstreams_internal.hpp"
@@ -49444,7 +49443,7 @@ index 0000000..e187dd8
 +} // namespace tsk_raid
 diff --git a/tsk/raid/raidstreams.hpp b/tsk/raid/raidstreams.hpp
 new file mode 100644
-index 0000000..ae19525
+index 0000000..8e1dad7
 --- /dev/null
 +++ b/tsk/raid/raidstreams.hpp
 @@ -0,0 +1,86 @@
@@ -49526,7 +49525,7 @@ index 0000000..ae19525
 +    /* geometry-only prediction of the unrecoverable ranges in [off, off+len)
 +     * (failure_ranges()); empty vector when the stream does not predict. */
 +    virtual std::vector<Gap> failure_ranges(uint64_t off, uint64_t len) { (void)off; (void)len; return {}; }
-+    virtual const char *stream_class() const = 0;      /* "RAID456Stream", ... (same names as the Dissect extension) */
++    virtual const char *stream_class() const = 0;      /* "RAID456Stream", ... (names of the shared output format) */
 +    virtual const char *recovered_kind() const { return ""; }
 +    virtual uint64_t degraded_member_size() const { return 0; }
 +};
@@ -53630,7 +53629,7 @@ index 0000000..2656249
 +
 diff --git a/tsk/raid/raidz.hpp b/tsk/raid/raidz.hpp
 new file mode 100644
-index 0000000..c1e2c20
+index 0000000..b38ab94
 --- /dev/null
 +++ b/tsk/raid/raidz.hpp
 @@ -0,0 +1,373 @@
@@ -53892,7 +53891,7 @@ index 0000000..c1e2c20
 + * after EOF are stored zeros, covered by the block checksum. The scorer counts every 512-byte
 + * data sector lying wholly at or past EOF as known (see eof_known_sectors below);
 + * the plain read does not use them, so it reports lost what parity plus those zeros rebuild.
-+ * Contract (the Dissect extension's known-zero rule is the same):
++ * Contract:
 + *   1. the row reader takes an optional set of known sectors (eof_known_sectors' definition; never
 + *      a sector straddling EOF, none in a compressed block -- the caller decides that);
 + *   2. a known sector counts as an available zero sector when a position is solved, which may let a
@@ -56871,10 +56870,10 @@ index 0000000..a326c72
 +#endif
 diff --git a/tsk/raid/zfs_walk.cpp b/tsk/raid/zfs_walk.cpp
 new file mode 100644
-index 0000000..9ec84d8
+index 0000000..13aabad
 --- /dev/null
 +++ b/tsk/raid/zfs_walk.cpp
-@@ -0,0 +1,2920 @@
+@@ -0,0 +1,2919 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -58907,8 +58906,7 @@ index 0000000..9ec84d8
 + * is written whole and its tail zero-padded, and the padding is covered by the block checksum. Applied
 + * only to an uncompressed block (psize == lsize, compression off) whose file size comes from the file's
 + * own dnode bonus (never from outside the images); the rebuild is served only with no gap left and the
-+ * block pointer's fletcher4 matching (raidz::read_row_tolerant_known, the file mode's rule). Same rule
-+ * as the Dissect extension's walk. */
++ * block pointer's fletcher4 matching (raidz::read_row_tolerant_known, the file mode's rule). */
 +struct EofPadResult {
 +    bool served = false;
 +    Bytes data;       /* the block's psize bytes when served */
