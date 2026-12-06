@@ -1,0 +1,26 @@
+name: RAID tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    name: Linux build and RAID tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool g++ make pkg-config libssl-dev zlib1g-dev
+      - name: Configure
+        run: |
+          ./bootstrap
+          ./configure --disable-java --without-libewf --without-libvhdi --without-libvmdk --without-afflib
+      - name: Build
+        run: make -j"$(nproc)" test/raid/raid_tests
+      - name: Run RAID tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/raid"
+          RAID_TEST_TMPDIR="$RUNNER_TEMP/raid" test/raid/raid_tests
