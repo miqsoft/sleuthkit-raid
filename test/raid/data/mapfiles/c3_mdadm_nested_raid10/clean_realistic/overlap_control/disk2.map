@@ -1,0 +1,25 @@
+# Mapfile. Created by GNU ddrescue version 1.27
+# Command line: ddrescue --sparse <member> disk2.raw disk2.map
+# Start time:   2026-10-03 21:09:12
+# Current time: 2026-10-03 21:09:37
+# Finished
+# current_pos  current_status  current_pass
+0x06BF3C00     +               1
+#      pos        size  status
+0x00000000  0x049F2000  +
+0x049F2000  0x00004000  -
+0x049F6000  0x001F3000  +
+0x04BE9000  0x00004000  -
+0x04BED000  0x001F3000  +
+0x04DE0000  0x00004000  -
+0x04DE4000  0x001F3000  +
+0x04FD7000  0x00004000  -
+0x04FDB000  0x011F3000  +
+0x061CE000  0x00004000  -
+0x061D2000  0x001F3000  +
+0x063C5000  0x00004000  -
+0x063C9000  0x00630000  +
+0x069F9000  0x00004000  -
+0x069FD000  0x001F3000  +
+0x06BF0000  0x00004000  -
+0x06BF4000  0x7940C000  +

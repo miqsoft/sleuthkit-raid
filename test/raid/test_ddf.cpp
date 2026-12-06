@@ -500,7 +500,9 @@ TEST_CASE("ddf: corpus fixture c2_mdadm_ddf_raid5/clean_realistic (matches the D
 namespace {
 
 std::string tmp_dir() {
-    const char *e = std::getenv("TSK_RAID_TEST_TMP");
+    if (const char *e = std::getenv("TSK_RAID_TEST_TMP"))
+        return e;
+    const char *e = std::getenv("RAID_TEST_TMPDIR");
     return e ? e : ".";
 }
 
