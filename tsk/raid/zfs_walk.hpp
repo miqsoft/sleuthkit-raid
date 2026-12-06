@@ -49,7 +49,7 @@ struct ZfsRoles {
     Json geometry;                     /* {ashift, nparity, dcols, type} */
     Json provenance;                   /* {partition_geometry_source, label_used, role_source} */
     /* dRAID walk: per image index with a readable label, the tuple the parse walk's dRAID reader
-     * reads off that label's vdev_tree -- (len(children), nparity, draid_ndata, draid_nspares,
+     * reads off that label's vdev_tree -- (number of children, nparity, draid_ndata, draid_nspares,
      * draid_ngroups, ashift) -- or, where one of those keys is absent, a KeyError text */
     std::map<size_t, std::vector<int64_t>> draid_label;
     std::map<size_t, std::string> draid_label_error;
@@ -79,7 +79,7 @@ std::vector<uint8_t> zle_decompress(const std::vector<uint8_t> &src, size_t dlen
 std::vector<uint8_t> lz4_decompress(const std::vector<uint8_t> &src, size_t dlen);
 /** lz4_decompress_truncated(): (output, why_it_stopped) */
 std::pair<std::vector<uint8_t>, std::string> lz4_decompress_truncated(const std::vector<uint8_t> &src, size_t dlen);
-/** bytes.decode("utf-8", "replace") */
+/** UTF-8 decoding, each maximal invalid subpart replaced by one U+FFFD */
 std::string utf8_replace(const std::string &raw);
 } // namespace zfswalk
 

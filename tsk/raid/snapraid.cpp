@@ -755,7 +755,7 @@ std::unique_ptr<SnapSet> open_set(const Request &req, bool probe_only = false) {
     meta["hash_algo"] = S->cf.hash_algo ? Json(*S->cf.hash_algo) : Json();
 
     /* which member is which data disk / parity, from the members' own filesystem UUIDs (earlier
-     * versions: a dict over every member, the later member winning); never an excluded member, and a
+     * versions: a map over every member, the later member winning); never an excluded member, and a
      * disk uuid two members carry is a slot claimed twice */
     std::vector<size_t> remaining;
     for (size_t k = 0; k < K; ++k)
@@ -840,7 +840,7 @@ std::unique_ptr<SnapSet> open_set(const Request &req, bool probe_only = false) {
             err = "[Errno 2] No such file or directory: '" + sp->parity_absent + "'";
             return nullptr;
         }
-        if (bs == 0) /* a zero block size raises ParityError (not caught) */
+        if (bs == 0) /* a zero block size throws ParityError (not caught) */
             throw ParityError("Invalid block_size 0");
         auto m = sp->mem[sp->parity_member];
         TSK_FS_FILE *f = m->file("/" + sp->parity_name, err);
@@ -1205,7 +1205,7 @@ std::pair<std::string, std::string> resolve_target(const ContentFile &cf, const 
         if (cf.get_file(d, q))
             return {d, q};
         if (cf.disk_by_name(d))
-            return {d, p}; /* recover_file_partial raises RecoveryError */
+            return {d, p}; /* recover_file_partial throws RecoveryError */
     }
     std::string q = t;
     while (!q.empty() && q[0] == '/')

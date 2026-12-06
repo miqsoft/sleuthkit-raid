@@ -10,12 +10,12 @@
  *   - tags f i h d s a r c C z y x m M P Q N, anything else is an error;
  *   - the trailing 'N' tag's CRC32C covers every byte before the 4 CRC bytes (the 'N' included).
  *
- * Strict: every malformed record raises an error with a fixed message (bytes and characters
+ * Strict: every malformed record throws an error with a fixed message (bytes and characters
  * in messages are quoted in Python repr() notation by py_repr_*). Two inputs that a naive
  * parser cannot finish are rejected:
- *   (1) a zero run count in an 'i' or 'h' record (v_pos would never advance) raises
+ *   (1) a zero run count in an 'i' or 'h' record (v_pos would never advance) throws
  *       InvalidContentFileError (upstream state.c rejects it too);
- *   (2) a varint whose value does not fit 64 bits raises InvalidContentFileError.
+ *   (2) a varint whose value does not fit 64 bits throws InvalidContentFileError.
  * Strings are kept as their raw bytes.
  */
 #ifndef TSK_RAID_SNAPRAID_CONTENT_HPP

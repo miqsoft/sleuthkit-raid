@@ -11,11 +11,11 @@
  *
  * Member reads have these semantics (a member image opened read-only, with an optional ddrescue
  * mapfile):
- *   - a read overlapping any range the member's ddrescue mapfile does not mark finished raises
- *     (here: OsError) with the message
+ *   - a read overlapping any range the member's ddrescue mapfile does not mark finished throws
+ *     OsError with the message
  *     "simulated bad sector: read [s:e) overlaps [bs:be)";
  *   - a read past the end of the image is SHORT (fewer bytes), not an error;
- *   - any other unreadable byte (an I/O error of the image itself) raises OsError(reason).
+ *   - any other unreadable byte (an I/O error of the image itself) throws OsError(reason).
  */
 #ifndef TSK_RAID_BTRFS_CHUNK_HPP
 #define TSK_RAID_BTRFS_CHUNK_HPP
@@ -90,7 +90,7 @@ class MetadataError : public std::runtime_error {
 class Device {
   public:
     explicit Device(SourcePtr src, std::string name = "");
-    /* fh.seek(off); fh.read(len): the bytes (short at the end of the image), or throws OsError */
+    /* len bytes at off (short at the end of the image), or throws OsError */
     std::vector<uint8_t> read(uint64_t off, size_t len) const;
     const std::string &name() const { return m_name; }
     SourcePtr source() const { return m_src; }
@@ -120,7 +120,7 @@ struct Chunk {
     std::vector<Stripe> stripes;
     /* beyond_tolerance (an examiner's opt-in): more of this chunk's devices
      * are missing than its profile tolerates. Only ever set when the stream was opened with
-     * allow_missing_beyond_tolerance; a stripe of such a chunk with no surviving copy raises Error
+     * allow_missing_beyond_tolerance; a stripe of such a chunk with no surviving copy throws Error
      * on read (a Gap in read_partial) instead of being substituted. */
     bool beyond_tolerance = false;
 };
@@ -129,7 +129,7 @@ struct Chunk {
  * profile combination */
 void raid_attributes(uint64_t type, int &ncopies, int &nparity, int &tolerated);
 
-/* The csum-tree side ChunkStream._verify_rebuilt calls into (Btrfs.verify_data_sector etc.). */
+/* The csum-tree checks ChunkStream uses to verify rebuilt sectors (verify_data_sector etc.). */
 class CsumVerifier {
   public:
     virtual ~CsumVerifier() = default;
@@ -148,7 +148,7 @@ extern const char *const REBUILD_CSUM_MISMATCH;
 class ChunkStream : public Source {
   public:
     ChunkStream() = default;
-    /* ChunkStream.add: `item` is the raw btrfs_chunk (48 + 32 * num_stripes bytes); devices by
+    /* `item` is the raw btrfs_chunk (48 + 32 * num_stripes bytes); devices by
      * devid. Throws Error "Missing stripe disk for chunk offset ..." beyond tolerance. */
     void add(uint64_t offset, const uint8_t *item, size_t item_len, const std::map<uint64_t, DevicePtr> &devices);
     /* Add an already-built chunk (unit tests: synthetic chunk layouts). Same tolerance check. */
@@ -294,27 +294,27 @@ class Fs : public CsumVerifier {
     const std::map<uint64_t, DevicePtr> &devices() const { return m_devices; }
     uint64_t default_subvolume() const { return m_default_subvol; }
 
-    /* Btrfs.get(path) */
+    /* path lookup: the inode at `path` */
     Inode get(const std::string &path);
     /* the inode's extents; nullopt for inline data or a size-0 inode */
     std::optional<std::vector<Extent>> extents(const Inode &ino);
 
     /* tree access */
     NodeP read_node(uint64_t address);
-    uint64_t tree_root(uint64_t objectid); /* Btrfs._open_tree(objectid).root_offset */
+    uint64_t tree_root(uint64_t objectid); /* the root node address of tree `objectid` */
     /* exact-key lookup: throws std::out_of_range when absent */
     std::pair<Key, std::vector<uint8_t>> find(uint64_t root, std::optional<uint64_t> objectid,
                                               std::optional<uint8_t> type, std::optional<uint64_t> offset);
 
-    /* CsumVerifier (Btrfs.data_csum / verify_data_sector / csum_unverified_reason) */
+    /* CsumVerifier, and the data checksum lookup behind it */
     uint32_t sector_size() const override { return m_sb.sectorsize; }
     std::optional<bool> verify_data_sector(uint64_t logical, const uint8_t *data, size_t len) override;
     std::string csum_unverified_reason(uint64_t logical) override;
     std::optional<std::vector<uint8_t>> data_csum(uint64_t logical);
 
-    /* Btrfs.root: the default subvolume's root directory (size/mode not loaded) */
+    /* the default subvolume's root directory (size/mode not loaded) */
     Inode root_inode();
-    /* INode.iterdir() without "." and "..", in DIR_INDEX order. Each entry's Inode carries only
+    /* a directory's entries without "." and "..", in DIR_INDEX order. Each entry's Inode carries only
      * tree_root / subvol / inum (the inode item itself is read later, on demand);
      * dtype is the dir_item type (BTRFS_FT_*; 2 for a subvolume root). */
     struct DirEntry {
@@ -323,13 +323,13 @@ class Fs : public CsumVerifier {
         uint8_t dtype;
     };
     std::vector<DirEntry> iterdir(const Inode &dir);
-    /* INode.inode: the inode item -> ino.size / ino.mode (throws as BTree.find) */
+    /* reads the inode item into ino.size / ino.mode (throws as find does) */
     void load_inode(Inode &ino);
-    /* INode.open().read(size): the inline item decoded, or the ExtentStream (sparse zeros,
-     * compressed extents decoded); every data read is strict (a Gap raises Error(reason)). */
+    /* the file's bytes: the inline item decoded, or the extents read in order (sparse zeros,
+     * compressed extents decoded); every data read is strict (a Gap throws Error(reason)). */
     std::vector<uint8_t> read_inode(const Inode &ino);
 
-    /* [[off, len, reason]] of every metadata read that had a Gap (StrictPartialView's list) */
+    /* [[off, len, reason]] of every metadata read that had a Gap */
     const std::vector<Gap> &metadata_failures() const { return m_meta_failures; }
 
     /* the member-set identity (its meta keys) and, per placed input, how its
@@ -357,7 +357,7 @@ class Fs : public CsumVerifier {
     std::map<uint64_t, uint64_t> m_tree_roots;
     uint64_t m_default_subvol = 0;
     std::vector<Gap> m_meta_failures;
-    /* _csum_item_cache: (first, n, item_bytes) */
+    /* csum item cache: (first, n, item bytes) */
     bool m_csum_cache_valid = false;
     uint64_t m_csum_first = 0, m_csum_n = 0;
     std::vector<uint8_t> m_csum_bytes;
@@ -367,9 +367,9 @@ class Fs : public CsumVerifier {
  * stands for (Error, OSError, KeyError, NotImplementedError,
  * ValueError, zlib's error; anything else RuntimeError) */
 std::string py_exc(const std::exception &e);
-/* str(BTRFS_BLOCK_GROUP(type)), e.g. "BTRFS_BLOCK_GROUP.DATA|RAID0" */
+/* the block-group type flags as text, e.g. "BTRFS_BLOCK_GROUP.DATA|RAID0" */
 std::string block_group_str(uint64_t type);
-/* decode one extent (zlib supported; LZO / ZSTD raise NotImplemented: not implemented) */
+/* decode one extent (zlib supported; LZO / ZSTD throw NotImplemented: not implemented) */
 std::vector<uint8_t> decode_extent(const std::vector<uint8_t> &buf, uint8_t compression, uint8_t encryption);
 
 /* crc32c (Castagnoli, init ~0, final ~) */

@@ -344,7 +344,7 @@ TEST_CASE("btrfs: missing devices within tolerance; beyond tolerance refuses at 
         CHECK(pr.recovered.empty() == !c.rebuilt);
         for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
     }
-    /* beyond tolerance: ChunkStream.add raises */
+    /* beyond tolerance: ChunkStream.add throws */
     struct B {
         uint64_t t;
         int n;

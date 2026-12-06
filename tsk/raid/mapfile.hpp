@@ -8,7 +8,7 @@
  * Leniency/strictness: comments ('#' anywhere) stripped, the
  * first non-comment line is the status line and skipped positionally, data lines with fewer
  * than 3 fields skipped, numbers with base auto-detection (0x.., 0o.., decimal), an
- * unknown status character raises MapfileError. '?' counts as unreadable (include_untried).
+ * unknown status character throws MapfileError. '?' counts as unreadable (include_untried).
  *
  * FROZEN (a reader-contract header).
  */

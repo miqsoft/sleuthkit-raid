@@ -164,7 +164,7 @@ class Raid456Stream : public RaidStream {
     const char *recovered_kind() const override { return "parity_reconstruction"; }
     std::string describe() const override { return "RAID456Stream(" + m_vd.name + ")"; }
 
-    /* _get_stripe_read_info; pd/qd = -1 for none */
+    /* where a volume offset lives: stripe, offset in the stripe, data disk dd, parity disks pd/qd (-1 for none) */
     struct Info {
         uint64_t stripe;
         uint64_t offset_in_stripe;
@@ -174,11 +174,13 @@ class Raid456Stream : public RaidStream {
     Info stripe_read_info(uint64_t offset) const;
     const VirtualDisk &vd() const { return m_vd; }
     int max_degraded() const { return m_max_degraded; }
-    /* member-set identity: _get_row_layout(row) -> (slot_to_disk, pd, qd; -1 for None), for md's member-set
+    /* member-set identity: the layout of one row (slot_to_disk, coef, pd, qd; -1 for none), for md's member-set
      * parity sample (purely additive) */
-    void row_layout_of(uint64_t stripe, std::vector<int> &slot_to_disk, int &pd, int &qd) const {
+    void row_layout_of(uint64_t stripe, std::vector<int> &slot_to_disk, std::vector<int> &coef, int &pd,
+                       int &qd) const {
         Row r = row_layout(stripe);
         slot_to_disk = r.slot_to_disk;
+        coef = r.coef;
         pd = r.pd;
         qd = r.qd;
     }
@@ -191,6 +193,9 @@ class Raid456Stream : public RaidStream {
     using Block = std::vector<uint8_t>;
     struct Row {
         std::vector<int> slot_to_disk;
+        /* Q coefficient exponent per slot: the slot number, or for DDF layouts the physical disk
+         * index (the syndrome runs over all disks in physical order, P and Q counted as zero) */
+        std::vector<int> coef;
         int pd, qd;
     };
 

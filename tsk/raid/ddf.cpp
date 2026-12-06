@@ -471,7 +471,7 @@ LayoutResult convert_raid_layout(int prl, int rlq, int srl, int pec, int sec) {
 
 namespace {
 
-/* ordered-dict semantics for the few maps DDFConfiguration builds: insertion order of the first
+/* insertion-ordered maps for the DDF configuration's few lookup tables: insertion order of the first
  * appearance of a key, value replaced by later assignments. */
 template <class K, class V> struct OrderedMap {
     std::vector<std::pair<K, V>> items;

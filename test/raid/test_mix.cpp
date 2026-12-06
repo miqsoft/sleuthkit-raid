@@ -296,7 +296,7 @@ TEST_CASE("mix md: the replaced-disk case keeps the event-margin exclusion and n
     CHECK(dg.meta.at("parity_sample").at("verdict").as_string() == "not_checkable(roles missing: [1])");
     CHECK(dg.meta.at("parity_sample").at("sampled").is_null());
 
-    /* an input without an md superblock (MD(..., tolerate_unlabeled=True)): unlabeled, never read */
+    /* an input without an md superblock (tolerant member-set mode): unlabeled, never read */
     std::string blank = tf.add(tmpdir() + "/mix_md_blank.bin", std::vector<uint8_t>(CHUNK * ROWS + 8192, 0));
     VolumeHandle ub = md_open_volume(md_request({p.A[0], blank, p.A[2]}));
     REQUIRE(ub.meta.at("excluded_inputs").size() == 1);
@@ -701,7 +701,7 @@ TEST_CASE("mix snapraid (corpus): the parity member is the one whose ext4 UUID t
     VolumeHandle sel = snapraid_open_volume(rq);
     CHECK(sel.meta.at("excluded_inputs")[0][0].as_int() == 4);
     CHECK(sel.meta.at("excluded_inputs")[0][1].as_string().rfind("other_configuration(snapraid:", 0) == 0);
-    CHECK(sel.meta.at("member_identity")[3].at("slot").as_int() == 3); /* parity: len(disks) + 0 */
+    CHECK(sel.meta.at("member_identity")[3].at("slot").as_int() == 3); /* parity: number of data disks + 0 */
 
     /* a parity candidate matched by file name only (its ext4 UUID is not the ParitySplit uuid):
      * a sparse copy of the parity disk with s_uuid patched (superblock at 1024, s_uuid at +0x68) */

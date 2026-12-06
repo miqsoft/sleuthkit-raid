@@ -5,7 +5,7 @@
  * defaults (separators ", " and ": ", ensure_ascii=True, NaN/Infinity allowed, floats as
  * repr()), so a meta file is byte-comparable with one Python writes where the values agree.
  * parse() accepts RFC 8259 JSON plus Python's NaN / Infinity / -Infinity; a duplicate object
- * key keeps the first key's position and the last value (as a Python dict). Integers that fit
+ * key keeps the first key's position and the last value. Integers that fit
  * int64 or uint64 stay exact; only larger ones (or non-integers) become Double.
  */
 #include "json.hpp"

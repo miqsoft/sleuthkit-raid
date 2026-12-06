@@ -52,10 +52,10 @@ std::vector<uint8_t> gf_mul_bytes(uint8_t scalar, const std::vector<uint8_t> &da
 
 void xor_into(std::vector<uint8_t> &acc, const std::vector<uint8_t> &b) { gf::xor_acc(acc.data(), b.data(), acc.size()); }
 
-/* _XorSourceReadFailed: internal, never escapes reconstruct_block */
+/* a failed read of a source of the P reconstruction: internal, never escapes reconstruct_block */
 struct XorSourceReadFailed {
     int disk_idx;
-    std::string original; /* str(OSError) */
+    std::string original; /* the member read error's text */
 };
 
 } // namespace
@@ -76,9 +76,12 @@ std::string Raid456Stream::set_label() const {
 }
 
 void Raid456Stream::validate_disk_sizes() const {
-    /* _validate_disk_sizes: claimed sizes, then the members' underlying lengths (dev.fh seek to
-     * end: the whole member Source here), each compared across the present members. The sizes
-     * are printed as "{0: 2147483648, 1: 2147483648}" in disk_map order. */
+    /* Refuse a set whose present members differ in claimed size, or in underlying length (the
+     * whole member Source), when one of them is too short for the array: every member must hold
+     * rows * stripe_size bytes from its data offset. Members of different sizes, or images with
+     * trailing space, are fine. A set whose members all have the same size is never refused here;
+     * reads past their end are reported as unavailable. The sizes are printed as
+     * "{0: 2147483648, 1: 2147483648}" in disk_map order. */
     auto repr = [](const std::vector<std::pair<int, uint64_t>> &v) {
         std::ostringstream o;
         o << "{";
@@ -87,10 +90,20 @@ void Raid456Stream::validate_disk_sizes() const {
         o << "}";
         return o.str();
     };
+    const uint64_t stripe_size = m_vd.stripe_size;
+    const int data_disks = m_vd.num_disks - m_max_degraded;
+    if (stripe_size == 0 || data_disks <= 0)
+        return;
+    const uint64_t row_bytes = static_cast<uint64_t>(data_disks) * stripe_size;
+    const uint64_t needed = ((m_vd.size + row_bytes - 1) / row_bytes) * stripe_size;
     std::vector<std::pair<int, uint64_t>> sizes, lengths;
+    bool size_short = false, length_short = false;
     for (const auto &kv : m_vd.disk_map) {
+        const uint64_t length = kv.second.dev->size();
         sizes.push_back({kv.first, kv.second.size});
-        lengths.push_back({kv.first, kv.second.dev->size()});
+        lengths.push_back({kv.first, length});
+        size_short = size_short || kv.second.size < needed;
+        length_short = length_short || length < kv.second.offset + needed;
     }
     auto distinct = [](const std::vector<std::pair<int, uint64_t>> &v) {
         for (const auto &x : v)
@@ -98,19 +111,19 @@ void Raid456Stream::validate_disk_sizes() const {
                 return true;
         return false;
     };
-    if (!sizes.empty() && distinct(sizes))
+    if (!sizes.empty() && distinct(sizes) && size_short)
         throw RAIDError("Disks in " + set_label() + " have inconsistent claimed sizes: " + repr(sizes) +
                         ". This usually means one of the disk images is truncated or otherwise the wrong size for "
                         "this array (e.g. a front-truncated evidence image).");
-    if (!lengths.empty() && distinct(lengths))
+    if (!lengths.empty() && distinct(lengths) && length_short)
         throw RAIDError("Disks in " + set_label() + " have inconsistent underlying file lengths: " + repr(lengths) +
                         ". This usually means one of the disk images is truncated (e.g. a front-truncated evidence "
                         "image).");
 }
 
 Raid456Stream::Info Raid456Stream::stripe_read_info(uint64_t offset) const {
-    /* _get_stripe_read_info. Reference: raid5_compute_sector. Ported verbatim, including
-     * RIGHT_ASYMMETRIC_6 setting Q only when dd_idx >= pd_idx (else Q stays None). */
+    /* Maps a volume offset to its stripe, data disk and parity disks. Reference: raid5_compute_sector,
+     * including RIGHT_ASYMMETRIC_6 setting Q only when dd_idx >= pd_idx (else qd stays -1). */
     const int64_t stripe_size = static_cast<int64_t>(m_vd.stripe_size);
     const int64_t raid_disks = m_vd.num_disks;
     const int64_t data_disks = raid_disks - m_max_degraded;
@@ -241,13 +254,14 @@ Raid456Stream::Info Raid456Stream::stripe_read_info(uint64_t offset) const {
 }
 
 Raid456Stream::Row Raid456Stream::row_layout(uint64_t stripe) const {
-    /* _get_row_layout: data slot i -> physical disk, via _get_stripe_read_info per slot */
+    /* data slot i -> physical disk, from stripe_read_info for each slot */
     const uint64_t stripe_size = m_vd.stripe_size;
     const uint64_t data_disks = static_cast<uint64_t>(m_vd.num_disks - m_max_degraded);
-    Row r{{}, -1, -1};
+    Row r{{}, {}, -1, -1};
     for (uint64_t slot = 0; slot < data_disks; slot++) {
         Info in = stripe_read_info((stripe * data_disks + slot) * stripe_size);
         r.slot_to_disk.push_back(in.dd);
+        r.coef.push_back(in.ddf_layout ? in.dd : static_cast<int>(slot));
         r.pd = in.pd;
         r.qd = in.qd;
     }
@@ -255,7 +269,7 @@ Raid456Stream::Row Raid456Stream::row_layout(uint64_t stripe) const {
 }
 
 Raid456Stream::Block Raid456Stream::read_disk_block(int disk_idx, uint64_t offset_in_device, size_t length) const {
-    /* _read_disk_block: a short read raises OSError like an unreadable sector */
+    /* a short read throws MemberOSError, the same as an unreadable sector */
     const DiskSlot &slot = m_vd.disk_map.at(disk_idx);
     RawRead rr = raw_read(slot, slot.offset + offset_in_device, length);
     if (rr.kind == RawRead::OSERR)
@@ -279,7 +293,7 @@ Raid456Stream::Block Raid456Stream::reconstruct_block(int dd, int pd, int qd, ui
         } catch (const XorSourceReadFailed &e) {
             Block fb;
             if (!retry_after_xor_source_failure(dd, pd, qd, e.disk_idx, oid, length, fb))
-                throw MemberOSError(e.original); /* raise e.original from e */
+                throw MemberOSError(e.original); /* rethrow the source's original read error */
             return fb;
         }
     }
@@ -344,14 +358,14 @@ Raid456Stream::Block Raid456Stream::reconstruct_via_q(int dd, int /*pd*/, int qd
     int x = -1;
     for (size_t s = 0; s < row.slot_to_disk.size(); s++)
         if (row.slot_to_disk[s] == dd)
-            x = static_cast<int>(s);
+            x = row.coef[s];
     Block q_x(length, 0);
     for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
         const int disk_idx = row.slot_to_disk[slot];
         if (disk_idx == dd)
             continue;
         Block data = read_disk_block(disk_idx, oid, length);
-        xor_into(q_x, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), data));
+        xor_into(q_x, gf_mul_bytes(gf::pow_g(row.coef[slot]), data));
     }
     Block q = read_disk_block(qd, oid, length);
     xor_into(q, q_x);
@@ -366,9 +380,9 @@ Raid456Stream::Block Raid456Stream::reconstruct_dual_data(int dd, int other, int
     int x = -1, y = -1;
     for (size_t s = 0; s < row.slot_to_disk.size(); s++) {
         if (row.slot_to_disk[s] == dd)
-            x = static_cast<int>(s);
+            x = row.coef[s];
         if (row.slot_to_disk[s] == other)
-            y = static_cast<int>(s);
+            y = row.coef[s];
     }
     Block p_xy(length, 0), q_xy(length, 0);
     for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
@@ -377,7 +391,7 @@ Raid456Stream::Block Raid456Stream::reconstruct_dual_data(int dd, int other, int
             continue;
         Block data = read_disk_block(disk_idx, oid, length);
         xor_into(p_xy, data);
-        xor_into(q_xy, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), data));
+        xor_into(q_xy, gf_mul_bytes(gf::pow_g(row.coef[slot]), data));
     }
     Block p = read_disk_block(pd, oid, length);
     Block q = read_disk_block(qd, oid, length);
@@ -419,11 +433,11 @@ bool Raid456Stream::pq_rebuilds(int dd, int pd, int qd, uint64_t oid, size_t len
     for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
         const int disk = row.slot_to_disk[slot];
         if (disk == dd) {
-            x = static_cast<int>(slot);
+            x = row.coef[slot];
             continue;
         }
         xor_into(via_p, blocks[disk]);
-        xor_into(q_x, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), blocks[disk]));
+        xor_into(q_x, gf_mul_bytes(gf::pow_g(row.coef[slot]), blocks[disk]));
     }
     Block qq = blocks[qd];
     xor_into(qq, q_x);
@@ -480,14 +494,14 @@ Raid456Stream::Block Raid456Stream::reconstruct_probed(int dd, int pd, int qd, u
             if (unavailable.count(row.slot_to_disk[s]))
                 missing_data.push_back(row.slot_to_disk[s]);
             if (row.slot_to_disk[s] == dd)
-                x = static_cast<int>(s);
+                x = row.coef[s];
         }
         if (missing_data.size() == 1 && missing_data[0] == dd) {
             Block q_x(length, 0);
             for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
                 const int disk = row.slot_to_disk[slot];
                 if (disk != dd)
-                    xor_into(q_x, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), blocks[disk]));
+                    xor_into(q_x, gf_mul_bytes(gf::pow_g(row.coef[slot]), blocks[disk]));
             }
             Block q = blocks[qd];
             xor_into(q, q_x);
@@ -498,14 +512,14 @@ Raid456Stream::Block Raid456Stream::reconstruct_probed(int dd, int pd, int qd, u
             int y = -1;
             for (size_t s = 0; s < row.slot_to_disk.size(); s++)
                 if (row.slot_to_disk[s] == other)
-                    y = static_cast<int>(s);
+                    y = row.coef[s];
             Block p_xy(length, 0), q_xy(length, 0);
             for (size_t slot = 0; slot < row.slot_to_disk.size(); slot++) {
                 const int disk = row.slot_to_disk[slot];
                 if (disk == dd || disk == other)
                     continue;
                 xor_into(p_xy, blocks[disk]);
-                xor_into(q_xy, gf_mul_bytes(gf::pow_g(static_cast<int>(slot)), blocks[disk]));
+                xor_into(q_xy, gf_mul_bytes(gf::pow_g(row.coef[slot]), blocks[disk]));
             }
             const uint8_t g_y_minus_x = gf::pow_g(y - x);
             const uint8_t inv_denom = gf::inv(static_cast<uint8_t>(g_y_minus_x ^ 1));
@@ -633,7 +647,7 @@ void Raid456Stream::split_span(uint64_t pos, size_t length, uint64_t base, std::
 }
 
 Raid456Stream::Block Raid456Stream::read_unit(uint64_t pos, size_t length, std::string &detail, bool &rebuilt) const {
-    /* _read_unit: the whole-span primitive (used by the absent-member fast path for its error text) */
+    /* the whole-span read (the absent-member fast path uses it for its error text) */
     const uint64_t stripe_size = m_vd.stripe_size;
     Info in = stripe_read_info(pos);
     const uint64_t oid = in.stripe * stripe_size + in.offset_in_stripe;
@@ -656,7 +670,8 @@ Raid456Stream::Block Raid456Stream::read_unit(uint64_t pos, size_t length, std::
 }
 
 bool Raid456Stream::fail_unsolvable_span(uint64_t pos, size_t length, std::vector<Gap> &failures) const {
-    /* _fail_unsolvable_span */
+    /* fails a whole span without splitting it: extends an adjacent preceding failure, or takes the
+     * reason from a read of the span's first finest-size piece; false if that read succeeds */
     if (!failures.empty() && failures.back().off + failures.back().len == pos) {
         failures.back().len += length;
         return true;

@@ -224,10 +224,10 @@ std::pair<uint64_t, uint64_t> gpt_largest_partition(const std::string &image_pat
         size_t e = std::min(raw.size(), s + entry_size);
         size_t elen = e > s ? e - s : 0;
         const uint8_t *ep = raw.data() + std::min(s, raw.size());
-        /* e[:16] == b"\0" * 16 holds only for a full 16-byte zero prefix */
+        /* an unused entry: a full 16-byte zero type GUID (a shorter entry does not count) */
         if (elen >= 16 && std::memcmp(ep, zero16, 16) == 0)
             continue;
-        if (elen < 48) /* struct.unpack_from("<QQ", e, 32) would raise */
+        if (elen < 48) /* the LBAs at offsets 32 and 40 do not fit */
             throw std::runtime_error("truncated GPT partition entry " + std::to_string(i) + " in " + image_path);
         uint64_t first = le64(ep + 32), last = le64(ep + 40);
         std::pair<uint64_t, uint64_t> cand{first * 512, (last - first + 1) * 512};

@@ -472,7 +472,7 @@ int volume_mode(const Args &a) {
                                      std::to_string(n) + "-byte window at " + std::to_string(pos));
         failures_raw += res.failures.size();
         recovered_raw += res.recovered.size();
-        /* failures = _merge_ranges(failures + list(res.failures)), window by window, as the volume reader */
+        /* each window's failures merged into the running list, window by window, as the volume reader does */
         failures.insert(failures.end(), res.failures.begin(), res.failures.end());
         failures = merge(std::move(failures));
         for (const auto &r : res.recovered)

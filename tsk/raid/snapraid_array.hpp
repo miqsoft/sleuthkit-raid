@@ -67,7 +67,7 @@ struct ReadOutcome {
     }
 };
 
-/* DiskSource.read_block: the block_idx-th block_size-byte block of `path` as it sits on the disk
+/* DiskReader::read_block: the block_idx-th block_size-byte block of `path` as it sits on the disk
  * now, zero-padded to block_size (the file's bytes are min(block_size, file_size - offset), with
  * file_size the CONTENT FILE's size; a live file shorter than that reads short and is padded). */
 /* (data, unreadable block-relative [start, end) ranges) of one ranged read */
@@ -82,7 +82,7 @@ class DiskReader {
      * on the whole block when part of it is unreadable. ok: data = the block zero-padded to
      * block_size (zero over `bad`), bad = the block-relative byte ranges (within the file's bytes of
      * this block) that could not be read, exact to `granule` (block-relative granules). Not ok: a
-     * metadata error (inode / extent map), as read_block raises. The default (a reader without
+     * metadata error (inode / extent map), as read_block reports it. The default (a reader without
      * ranged reads, e.g. the in-memory test disks): the whole block, or nothing. */
     virtual ReadOutcome read_block_ranges(const std::string &path, uint64_t block_idx, uint64_t block_size,
                                           uint64_t file_size, uint64_t granule, Ranges &bad) {
@@ -92,7 +92,7 @@ class DiskReader {
     }
 };
 
-/* ParityFile.read_block: block_size bytes at position * block_size; past the end -> zeros, short
+/* ParityReader::read_block: block_size bytes at position * block_size; past the end -> zeros, short
  * -> zero padded. */
 class ParityReader {
   public:
@@ -106,7 +106,7 @@ class ParityReader {
     }
 };
 
-/* SnapraidArray._parity_file(): opened lazily; on failure returns nullptr and sets err. */
+/* The parity file, opened lazily; on failure returns nullptr and sets err. */
 using ParityOpener = std::function<std::shared_ptr<ParityReader>(std::string &err)>;
 
 struct UnrecoverableBlock {
@@ -152,7 +152,7 @@ inline std::string join(const std::vector<std::string> &v, const std::string &se
 }
 
 inline void xor_into(std::vector<uint8_t> &acc, const std::vector<uint8_t> &d) {
-    /* _xor_into: XOR of the two as little-endian integers, truncated to len(acc) */
+    /* acc ^= d, byte by byte; acc keeps its length (a shorter d XORs only its own bytes) */
     size_t n = std::min(acc.size(), d.size());
     for (size_t i = 0; i < n; ++i)
         acc[i] ^= d[i];
@@ -386,7 +386,7 @@ class SnapraidArray {
         return res;
     }
 
-    /* _verify: (True|False, why) or (None, why) */
+    /* (true or false, why) when the stored hash decides, (nullopt, why) when it cannot */
     std::pair<std::optional<bool>, std::string> verify(const Block &block, const uint8_t *data, uint64_t n) const {
         if (!block.hash)
             return {std::nullopt, "UNVERIFIED: no hash stored for this block (state " + py_repr_str(block.state) + ")"};
@@ -419,7 +419,7 @@ class SnapraidArray {
         return false;
     }
 
-    /* _ranges_of */
+    /* one data block of `path` on `disk`, by byte ranges: zero-padded data and the unreadable ranges */
     Ranged ranges_of(const std::string &disk, const std::string &path, uint64_t idx, uint64_t size, uint64_t granule) {
         const uint64_t bs = m_c.block_size;
         const uint64_t want = size > idx * bs ? std::min(bs, size - idx * bs) : 0;
@@ -441,7 +441,7 @@ class SnapraidArray {
         return r;
     }
 
-    /* _parity_ranges */
+    /* the parity block at `position`, by byte ranges */
     Ranged parity_ranges(std::shared_ptr<ParityReader> &parity, uint64_t position, uint64_t granule) {
         const uint64_t bs = m_c.block_size;
         Ranged r;
@@ -476,7 +476,7 @@ class SnapraidArray {
         std::copy(data.begin(), data.begin() + long(bs), out.begin() + long(i * bs));
     }
 
-    /* _recover_block_ranges: block i of target, byte range by byte range */
+    /* rebuild block i of target, byte range by byte range */
     void recover_block_ranges(const FileEntry &target, const std::string &disk_name, size_t i, const Block &block,
                               uint64_t granule, std::shared_ptr<ParityReader> &parity,
                               const std::map<uint64_t, const DiskMapping *> &disks_by_index, std::vector<uint8_t> &out,
@@ -707,7 +707,7 @@ class SnapraidArray {
         return r;
     }
 
-    /* _owners_at: ContentFile.block_owners_at from an index built once (same owners, same order) */
+    /* the owners (data disk, file, block index) of parity position `position`, from an index built once over the content file (content-file order) */
     const std::vector<Owner> &owners_at(uint64_t position) {
         if (!m_owner_built) {
             for (const auto &f : m_c.files)
@@ -777,7 +777,7 @@ struct RecSpan {
 
 inline void spans_of(const FileEntry &f, const PartialRecovery &res, uint64_t bs, std::vector<FailSpan> &fails,
                      std::vector<RecSpan> &recs) {
-    std::map<uint64_t, uint64_t> idx_of; /* position -> block index (last wins, as a dict) */
+    std::map<uint64_t, uint64_t> idx_of; /* position -> block index (last wins) */
     for (size_t i = 0; i < f.blocks.size(); ++i)
         idx_of[f.blocks[i].position] = i;
     for (const auto &x : res.failures) {

@@ -3,8 +3,8 @@
  *
  * fsread.cpp: a Source as a TSK image, and a file's data read through read_partial.
  *
- * source_as_img: the StrictPartialView rule (metadata strict, data partial). Every read
- * TSK's file-system code makes is clipped to the image size (n = min(n, size - pos), as StrictPartialView.read)
+ * source_as_img: the strict-metadata rule (metadata strict, data partial). Every read
+ * TSK's file-system code makes is clipped to the image size (n = min(n, size - pos))
  * and served by Source::read_partial; if it carries any Gap the read fails (-1, TSK_ERR_IMG_READ)
  * and (pos, n, first reason) is appended to metadata_failures.
  *
@@ -24,7 +24,7 @@
  *   TSK_FS_ATTR_RUN_FLAG_SPARSE -> zeros, not a gap (holes,
  *       uninitialized extents, the implicit tail past the last extent).
  *   TSK_FS_ATTR_RUN_FLAG_FILLER -> on ext2/3/4 a FILLER run is what tsk_fs_attr_add_run inserts
- *       for a hole BETWEEN two extents (ext2fs.cpp makes no explicit sparse run there), i.e.
+ *       for a hole BETWEEN two extents (ext2fs.cpp makes no explicit sparse run there),
  *       i.e. a sparse gap: zeros, not a gap.
  *       On every other file system a FILLER run is a run whose location TSK does not know
  *       (e.g. NTFS non-base attribute-list runs): a Gap "TSK filler run (unknown location)".
@@ -173,7 +173,7 @@ void read_file_runs(SourcePtr vol, const std::string &path, uint64_t window, Fil
         fstype = TSK_FS_TYPE_EXT_DETECT;
     std::unique_ptr<TSK_IMG_INFO, ImgCloser> img(source_as_img(vol, &r.metadata_failures));
     /* TSK's own error text does not say which read failed; name the last strict metadata read
-     * that hit a gap, worded as StrictPartialView's OSError ("metadata read [a:b) unrecoverable: ...") */
+     * that hit a gap, worded as an "OSError" reason ("metadata read [a:b) unrecoverable: ...") */
     auto fs_err = [&r]() {
         std::string e = tsk_err();
         const size_t n = r.metadata_failures.size();

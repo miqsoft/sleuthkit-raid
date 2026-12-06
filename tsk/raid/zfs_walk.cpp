@@ -78,7 +78,7 @@ using raidz::RAIDZError;
 
 namespace zfswalk {
 
-/* ---------------------------------------------------------------- small Python-isms */
+/* ---------------------------------------------------------------- error types and small helpers */
 
 /* a decompression failure (invalid data, an unsupported compression, a truncated stream),
  * caught around decompress(). The text is the error message. */
@@ -124,7 +124,7 @@ uint64_t shl1(uint64_t s) { return s >= 63 ? (uint64_t(1) << 63) : (uint64_t(1) 
 uint64_t shr(uint64_t v, uint64_t s) { return s >= 64 ? 0 : v >> s; }
 
 std::string utf8_replace(const std::string &raw) {
-    /* CPython's UTF-8 decoder with errors="replace": one U+FFFD per maximal invalid subpart */
+    /* UTF-8 decoding with replacement: each maximal invalid subpart becomes one U+FFFD */
     static const std::string R = "\xEF\xBF\xBD";
     std::string out;
     const auto *s = reinterpret_cast<const unsigned char *>(raw.data());
@@ -196,7 +196,7 @@ struct DVA {
 struct BP {
     uint64_t lsize = 0, psize = 0;
     int compress = 0;
-    int checksum = -1; /* None for embedded */
+    int checksum = -1; /* -1 for an embedded block (no checksum) */
     int type = 0, level = 0;
     uint64_t birth = 0, fill = 0;
     bool embedded = false;
@@ -334,8 +334,8 @@ Bytes lz4_decompress(const Bytes &src, size_t dlen) {
     const size_t n = std::min<size_t>(src.size() - 4, csize);
     Bytes out(dlen);
     /* LZ4 block decompression with a known output size: LZ4_decompress_safe into a
-     * dlen-byte buffer, the result trimmed to what was written; a negative return raises
-     * LZ4BlockError, which no caller catches (NOTE: the bundled lz4 1.7.0 accepts exactly
+     * dlen-byte buffer, the result trimmed to what was written; a negative return throws
+     * an "LZ4BlockError: ..." error, which no caller catches (NOTE: the bundled lz4 1.7.0 accepts exactly
      * the valid streams). */
     const int r = LZ4_decompress_safe(reinterpret_cast<const char *>(src.data() + 4), reinterpret_cast<char *>(out.data()),
                                       int(n), int(dlen));
@@ -392,7 +392,7 @@ std::pair<Bytes, std::string> lz4_decompress_truncated(const Bytes &src, size_t 
             return {out, "match refers to output before the start of the stream"};
         const size_t start = out.size() - off;
         for (size_t j = 0; j < match; j++) {
-            if (start + j >= out.size()) /* offset 0: an uncaught IndexError */
+            if (start + j >= out.size()) /* offset 0: an "IndexError" error that no caller catches */
                 throw std::runtime_error("IndexError: bytearray index out of range");
             out.push_back(out[start + j]);
         }
@@ -416,14 +416,14 @@ Bytes decompress(const BP &b, const Bytes &raw) {
 }
 
 bool fl4_eq(const Bytes &raw, const raidz::CksumWords &ck) {
-    if (raw.size() % 4) /* np.frombuffer(..., "<u4") raises ValueError: uncaught */
+    if (raw.size() % 4) /* a length that is not a multiple of 4: a "ValueError" error that no caller catches */
         throw std::runtime_error("ValueError: buffer size must be a multiple of element size");
     return raidz::fletcher4(raw.data(), raw.size()) == ck;
 }
 
 /* ---------------------------------------------------------------- sources */
 
-/* _StaticReader(data, base_offset) as a Source: bytes at [base, base+len) */
+/* known bytes as a Source: data at [base, base+len) */
 class StaticSource : public Source {
   public:
     StaticSource(Bytes d, uint64_t base) : m_d(std::move(d)), m_base(base) {}
@@ -518,7 +518,7 @@ class Reader {
         return "members " + py_list(std::vector<int>(allowed.begin(), allowed.end()));
     }
 
-    /* SurvivorReader.read() */
+    /* one block pointer's data, read from the surviving children */
     ReadResult survivor_read(const BP &bp);
 };
 
@@ -928,7 +928,7 @@ TolerantResult read_row_tolerant_c3eb222(const RaidzMap &rmap, const raidz::Chil
             return Bytes();
         PartialRead pr = s->read_partial(off, size_t(n));
         if (!pr.failures.empty())
-            return std::nullopt; /* OSError (or short at EOF) */
+            return std::nullopt; /* a read failure (or short at EOF) */
         return std::move(pr.data);
     };
     const auto dcs = rmap.data_columns();
@@ -1009,7 +1009,7 @@ TolerantResult read_row_tolerant_c3eb222(const RaidzMap &rmap, const raidz::Chil
         Bytes sb;
         try {
             sb = raidz::read_row(sub, sch);
-        } catch (const std::exception &exc) { /* RAIDZError / OSError */
+        } catch (const std::exception &exc) { /* RAIDZError or a read error */
             for (size_t i = 0; i < sdc.size(); i++) {
                 const RaidzColumn &c = sdc[i];
                 if (c.size == 0)
@@ -1092,7 +1092,7 @@ ReadResult E2Reader::read_e2(const BP &bp) {
         if (!m_base) {
             t = read_row_tolerant_c3eb222(rm, m_ch, sec);
         } else {
-            /* _read_row_base: read_row, else read_row_partial */
+            /* read_row, else read_row_partial */
             try {
                 t.data = raidz::read_row(rm, m_ch);
                 bool miss = false;
@@ -1174,7 +1174,7 @@ class MirrorReader : public Reader {
 ReadResult MirrorReader::read(const BP &bp) {
     if (bp.embedded || bp.is_hole())
         return survivor_read(bp);
-    /* mirror.read_block(bp, children, ashift, nchildren) */
+    /* a mirror read: each DVA, child by child, until a copy is accepted */
     const bool verifiable = bp.checksum == ZIO_CHECKSUM_FLETCHER_4 && bp.has_cksum;
     const uint64_t size = aligned_psize(bp, ashift);
     std::vector<std::string> rejected;
@@ -1944,7 +1944,7 @@ std::vector<std::pair<uint64_t, Dnode>> scan_mos_datasets(const Dnode &mos, Read
 
 /* ---------------------------------------------------------------- output helpers */
 
-/* json.dumps(obj, separators=(",", ":")) */
+/* compact JSON (no spaces after ',' and ':') */
 std::string compact(const Json &j) {
     switch (j.type()) {
     case Json::Type::Array: {
@@ -2381,7 +2381,7 @@ static FileResult walk_impl(const Request &req, int pass, int elim, const mix::I
             const std::vector<int64_t> g = *geos.begin();
             try {
                 cfg.reset(new draid::DraidConfig(int(g[0]), int(g[1]), int(g[2]), int(g[3]), int(g[4]), int(g[5])));
-                perms = std::make_shared<const draid::Perms>(cfg->perms()); /* raises unless the table verifies */
+                perms = std::make_shared<const draid::Perms>(cfg->perms()); /* throws unless the table verifies */
             } catch (const RAIDZError &e) {
                 throw std::runtime_error(std::string("RAIDZError: ") + e.what());
             }

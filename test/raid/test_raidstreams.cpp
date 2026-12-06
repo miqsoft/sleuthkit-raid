@@ -167,7 +167,8 @@ void fill_parity(const VCase &c, std::vector<std::vector<uint8_t>> &members) {
             auto in = s.stripe_read_info((row * dd + slot) * c.chunk);
             const uint8_t *blk = members[in.dd].data() + c.data_offset + row * ck;
             gf::xor_acc(p.data(), blk, ck);
-            gf::mul_acc(q.data(), blk, ck, gf::pow_g(static_cast<int>(slot)));
+            /* DDF layouts: the Q coefficient is the physical disk index */
+            gf::mul_acc(q.data(), blk, ck, gf::pow_g(in.ddf_layout ? in.dd : static_cast<int>(slot)));
             pd = in.pd;
             qd = in.qd;
         }
@@ -465,6 +466,17 @@ TEST_CASE("RAID5: a short read on a present member is unavailable and falls back
         FAIL("expected a refusal");
     } catch (const Refusal &e) {
         CHECK(std::string(e.what()).rfind("Disks in RAID5 set u (t) have inconsistent claimed sizes: {0: 98304, 1: 97792, 2: 98304}", 0) == 0);
+    }
+    /* one member image longer than the others (trailing space, e.g. a larger disk): opens and reads the same */
+    {
+        VirtualDisk longer = b.vd;
+        std::vector<uint8_t> ext(b.members[2]);
+        ext.resize(ext.size() + 1024 * 1024, 0);
+        longer.disk_map[2].dev = std::make_shared<BufferSource>(ext);
+        PartialRead want = open_stream(b.vd)->read_partial(0, b.vd.size);
+        PartialRead got = open_stream(longer)->read_partial(0, longer.size);
+        CHECK(got.data == want.data);
+        CHECK(got.failures.empty());
     }
     /* a single present member past its end: the reads past the image are short on every member */
     VirtualDisk big = b.vd;

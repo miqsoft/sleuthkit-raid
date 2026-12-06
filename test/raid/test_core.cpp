@@ -138,7 +138,7 @@ TEST_CASE("merge(Rebuilt) merges only equal verdict and how", "[core]") {
 }
 
 TEST_CASE("merge_any is the final merge of a file's ranges", "[core]") {
-    /* list sort of [off, len, reason]; only EXACT adjacency merges (overlaps do not); the
+    /* sorted by (off, len, reason); only EXACT adjacency merges (overlaps do not); the
      * first reason is kept */
     auto m = merge_any({Gap{10, 5, "b"}, Gap{0, 10, "z"}, Gap{15, 5, "a"}, Gap{18, 4, "c"}, Gap{0, 3, "y"}});
     REQUIRE(m.size() == 3);
@@ -779,7 +779,7 @@ TEST_CASE("source_as_img: strict metadata reads, no cache over-read", "[core]") 
     CHECK(mf[0][1].as_uint() == 4096);
     CHECK(mf[0][2].as_string() == "mapfile: '-' bad-sector at member offset 66048");
     CHECK(std::string(tsk_error_get()).find("unrecoverable") != std::string::npos);
-    /* clipped at the image end, as StrictPartialView.read */
+    /* clipped at the image end */
     CHECK(tsk_img_read(ii, buf.size() - 100, out, 4096) == 100);
     tsk_img_close(ii);
 }

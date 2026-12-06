@@ -136,7 +136,7 @@ inline std::optional<std::vector<uint8_t>> block_hash(const std::optional<std::s
     return std::vector<uint8_t>(d.begin(), d.begin() + n);
 }
 
-/* hash_unavailable_reason: why no hash can be computed; the algorithm is quoted ('metro' / None). */
+/* why no hash can be computed; the algorithm is quoted ('metro'), or None when unset. */
 inline std::string hash_unavailable_reason(const std::optional<std::string> &algo,
                                            const std::optional<std::vector<uint8_t>> &seed) {
     if (!seed || seed->size() < 16)

@@ -198,7 +198,7 @@ struct RowResult {
     std::vector<RowFailure> failures;     /* sorted by (off, len, reason) */
     std::optional<std::string> detail;    /* nullopt when nothing was rebuilt */
     std::vector<ServedPosition> served;   /* served (not rejected) rebuilt holes, entry order */
-    size_t n_rebuilt = 0;                 /* len(rebuilt) */
+    size_t n_rebuilt = 0;                 /* number of rebuilt sector positions */
     size_t n_unsolved = 0;
 };
 
