@@ -27,15 +27,15 @@ const char *verdict_str(Verdict v) {
         return "block checksum verified";
     case Verdict::ParityCrossCheckAgrees:
         return "parity cross-check agrees";
-    case Verdict::SingleReconstruction:
-        return "single reconstruction";
-    case Verdict::Unstated:
-    default:
-        return nullptr;
+    case Verdict::UnverifiableRebuild:
+        return "unverifiable rebuild";
+    case Verdict::UnverifiedCopy:
+        return "unverified copy";
     }
+    return "unverifiable rebuild"; /* unreachable for a valid enumerator */
 }
 
-const char *PartialRead::verdict() const {
+const char *PartialRead::outcome() const {
     if (!failures.empty())
         return "partial";
     if (!recovered.empty())

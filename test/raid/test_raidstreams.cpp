@@ -239,6 +239,32 @@ std::string canon_r(const std::vector<Rebuilt> &v) {
     return s;
 }
 
+/* the verdict a recovered range must carry, from the stream kind and the detail it states */
+Verdict expected_verdict(const std::string &kind, const std::string &how) {
+    if (kind == "raid10")
+        return Verdict::UnverifiedCopy;
+    if (how.find("P and Q rebuilds agree") != std::string::npos)
+        return Verdict::ParityCrossCheckAgrees;
+    return Verdict::UnverifiableRebuild;
+}
+
+bool is_contract_verdict(const std::string &v) {
+    return v == "block checksum verified" || v == "parity cross-check agrees" || v == "unverifiable rebuild" ||
+           v == "unverified copy";
+}
+
+/* every entry of the output contract's recovered list carries a string from the closed set */
+void check_recovered_json(const std::vector<Rebuilt> &recovered) {
+    const Json rec = recovered_to_json(recovered);
+    REQUIRE(rec.type() == Json::Type::Array);
+    for (size_t i = 0; i < rec.size(); i++) {
+        const Json &e = rec[i];
+        REQUIRE(e.size() == 4);
+        REQUIRE(e[2].type() == Json::Type::String);
+        CHECK(is_contract_verdict(e[2].as_string()));
+    }
+}
+
 std::string tmpdir() {
     const char *e = std::getenv("RAID_TEST_TMPDIR");
     std::string d = e && *e ? e : "raid_test_tmp";
@@ -289,6 +315,9 @@ TEST_CASE("Dissect-oracle vectors: RAID0/RAID10/RAID456 read_partial and failure
             CHECK(fnv64(canon_r(pr.recovered)) == r.r);
             CHECK((pr.failures.empty() ? std::string() : pr.failures[0].reason) == r.f0);
             CHECK((pr.recovered.empty() ? std::string() : pr.recovered[0].how) == r.r0);
+            for (const auto &rb : pr.recovered)
+                CHECK(rb.verdict == expected_verdict(c.kind, rb.how));
+            check_recovered_json(pr.recovered);
             n_reads++;
         }
         for (const auto &p : preds) {
@@ -334,10 +363,13 @@ TEST_CASE("RAID4/5/6: a rebuilt member equals the data it replaces (every layout
         if (!split_u64(c.missing, ',').empty() && !got.recovered.empty()) {
             /* RAID6 with one member lost still has P and Q for the one unknown: cross-checked */
             const std::string &how = got.recovered[0].how;
-            if (c.level == 6 && split_u64(c.missing, ',').size() == 1 && c.layout != 17)
+            const bool cross = c.level == 6 && split_u64(c.missing, ',').size() == 1 && c.layout != 17;
+            if (cross)
                 CHECK(how.find("P and Q rebuilds agree") != std::string::npos);
             else
                 CHECK(how.find("; unverified: ") != std::string::npos);
+            for (const auto &rb : got.recovered)
+                CHECK(rb.verdict == (cross ? Verdict::ParityCrossCheckAgrees : Verdict::UnverifiableRebuild));
         }
         checked++;
     }
@@ -698,4 +730,121 @@ TEST_CASE("raidstreams: RAID1 (near-n) serves each sector from any readable memb
         UNSCOPED_INFO("failure " << f.off << " +" << f.len << " " << f.reason);
     CHECK(pr.failures.empty());
     CHECK(std::equal(pr.data.begin(), pr.data.end(), m.begin() + 4096));
+}
+
+/* ---- every recovered range states a verdict from the closed set ------------------------------ */
+
+namespace {
+
+PartialRead read_all(const VCase &c) {
+    Built b = build(c);
+    auto s = open_stream(b.vd);
+    PartialRead pr = s->read_partial(0, static_cast<size_t>(s->size()));
+    REQUIRE(pr.failures.empty());
+    REQUIRE(!pr.recovered.empty());
+    return pr;
+}
+
+} // namespace
+
+TEST_CASE("verdict: md RAID5 with one member missing is an unverifiable rebuild in every range", "[raidstreams][verdict]") {
+    for (int layout : {0, 1, 2, 3}) {
+        for (const char *missing : {"0", "1", "2"}) {
+            INFO("layout " << layout << " missing " << missing);
+            VCase c{0, "raid456", 5, layout, 16384, 3, "102400,102400,102400", 4096, 2, missing, "", 0, 1, ""};
+            PartialRead pr = read_all(c);
+            for (const auto &rb : pr.recovered) {
+                CHECK(rb.verdict == Verdict::UnverifiableRebuild);
+                CHECK(rb.how.find("unverified: single parity, a stale P cannot be detected") != std::string::npos);
+            }
+            check_recovered_json(pr.recovered);
+            const Json rec = recovered_to_json(pr.recovered);
+            for (size_t i = 0; i < rec.size(); i++)
+                CHECK(rec[i][2].as_string() == "unverifiable rebuild");
+        }
+    }
+}
+
+TEST_CASE("verdict: md RAID4 with the data member missing is an unverifiable rebuild", "[raidstreams][verdict]") {
+    VCase c{0, "raid456", 4, 0, 16384, 3, "102400,102400,102400", 4096, 14, "0", "", 0, 1, ""};
+    PartialRead pr = read_all(c);
+    for (const auto &rb : pr.recovered)
+        CHECK(rb.verdict == Verdict::UnverifiableRebuild);
+}
+
+TEST_CASE("verdict: RAID6 with one member missing agrees between P and Q; with two missing it is unverifiable",
+          "[raidstreams][verdict]") {
+    for (const char *missing : {"0", "1", "2", "3"}) {
+        INFO("one missing: " << missing);
+        VCase c{0, "raid456", 6, 0, 16384, 4, "102400,102400,102400,102400", 4096, 15, missing, "", 0, 1, ""};
+        PartialRead pr = read_all(c);
+        for (const auto &rb : pr.recovered) {
+            CHECK(rb.verdict == Verdict::ParityCrossCheckAgrees);
+            CHECK(rb.how.find("P and Q rebuilds agree") != std::string::npos);
+        }
+        check_recovered_json(pr.recovered);
+    }
+    for (const char *missing : {"0,1", "1,2", "2,3", "0,3"}) {
+        INFO("two missing: " << missing);
+        VCase c{0, "raid456", 6, 0, 16384, 4, "102400,102400,102400,102400", 4096, 15, missing, "", 0, 1, ""};
+        PartialRead pr = read_all(c);
+        for (const auto &rb : pr.recovered) {
+            CHECK(rb.verdict == Verdict::UnverifiableRebuild);
+            CHECK(rb.how.find("unverified: a second member is unavailable here") != std::string::npos);
+        }
+        check_recovered_json(pr.recovered);
+    }
+}
+
+TEST_CASE("verdict: a RAID1 or RAID10 member served from its mirror is an unverified copy", "[raidstreams][verdict]") {
+    /* RAID1: the primary device is unreadable in one place */
+    std::vector<uint8_t> m = member_bytes(3, 0, 70000);
+    VirtualDisk r1;
+    r1.name = "r1";
+    r1.uuid = "u1";
+    r1.level = Level::RAID1;
+    r1.num_disks = 2;
+    r1.size = 65536;
+    r1.disk_map[0] = DiskSlot{4096, std::make_shared<FlakyBuffer>(m, std::vector<std::pair<uint64_t, uint64_t>>{{4096 + 100, 4096 + 200}}), 65536, "a"};
+    r1.disk_map[1] = DiskSlot{4096, std::make_shared<FlakyBuffer>(m, std::vector<std::pair<uint64_t, uint64_t>>{}), 65536, "b"};
+    PartialRead p1 = open_stream(r1)->read_partial(0, 65536);
+    REQUIRE(!p1.recovered.empty());
+    for (const auto &rb : p1.recovered)
+        CHECK(rb.verdict == Verdict::UnverifiedCopy);
+    check_recovered_json(p1.recovered);
+
+    /* RAID1 with one member missing altogether */
+    VirtualDisk r1m = r1;
+    r1m.disk_map.erase(0);
+    PartialRead p1m = open_stream(r1m)->read_partial(0, 65536);
+    CHECK(p1m.failures.empty());
+    REQUIRE(!p1m.recovered.empty());
+    for (const auto &rb : p1m.recovered)
+        CHECK(rb.verdict == Verdict::UnverifiedCopy);
+
+    /* RAID10 (near 2): a member missing, and a sector-level fallback */
+    const uint64_t chunk = 65536, msz = 4 * chunk;
+    std::vector<uint8_t> m10 = member_bytes(12, 0, msz);
+    VirtualDisk r10;
+    r10.name = "r10";
+    r10.uuid = "u10";
+    r10.level = Level::RAID10;
+    r10.layout = (1 << 8) | 2;
+    r10.num_disks = 2;
+    r10.stripe_size = chunk;
+    r10.size = msz;
+    r10.disk_map[1] = DiskSlot{0, std::make_shared<FlakyBuffer>(m10, std::vector<std::pair<uint64_t, uint64_t>>{}), msz, "b"};
+    PartialRead p10 = open_stream(r10)->read_partial(0, size_t(msz));
+    CHECK(p10.failures.empty());
+    REQUIRE(!p10.recovered.empty());
+    for (const auto &rb : p10.recovered)
+        CHECK(rb.verdict == Verdict::UnverifiedCopy);
+    check_recovered_json(p10.recovered);
+
+    VirtualDisk r10b = r10;
+    r10b.disk_map[0] = DiskSlot{0, std::make_shared<FlakyBuffer>(m10, std::vector<std::pair<uint64_t, uint64_t>>{{4096, 8192}}), msz, "a"};
+    PartialRead p10b = open_stream(r10b)->read_partial(0, size_t(chunk));
+    REQUIRE(!p10b.recovered.empty());
+    for (const auto &rb : p10b.recovered)
+        CHECK(rb.verdict == Verdict::UnverifiedCopy);
 }

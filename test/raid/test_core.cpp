@@ -5,6 +5,7 @@
  * tests, case for case.
  */
 #include "catch.hpp"
+#include "tsk/raid/backend.hpp"
 #include "tsk/raid/gf256.hpp"
 #include "tsk/raid/json.hpp"
 #include "tsk/raid/mapfile.hpp"
@@ -84,20 +85,70 @@ using Span = std::pair<uint64_t, uint64_t>;
 TEST_CASE("verdict strings are the contract's explicit verdicts", "[core]") {
     CHECK(std::string(verdict_str(Verdict::BlockChecksumVerified)) == "block checksum verified");
     CHECK(std::string(verdict_str(Verdict::ParityCrossCheckAgrees)) == "parity cross-check agrees");
-    CHECK(std::string(verdict_str(Verdict::SingleReconstruction)) == "single reconstruction");
-    CHECK(verdict_str(Verdict::Unstated) == nullptr);
+    CHECK(std::string(verdict_str(Verdict::UnverifiableRebuild)) == "unverifiable rebuild");
+    CHECK(std::string(verdict_str(Verdict::UnverifiedCopy)) == "unverified copy");
+    for (Verdict v : {Verdict::BlockChecksumVerified, Verdict::ParityCrossCheckAgrees, Verdict::UnverifiableRebuild,
+                      Verdict::UnverifiedCopy})
+        CHECK(verdict_str(v) != nullptr);
 }
 
-TEST_CASE("PartialRead verdict and byte counts", "[core]") {
+TEST_CASE("the recovered list of the output contract always carries a verdict string", "[core]") {
+    std::vector<Rebuilt> rb{{0, 10, Verdict::BlockChecksumVerified, "a"},
+                            {10, 10, Verdict::ParityCrossCheckAgrees, "a"},
+                            {20, 10, Verdict::UnverifiableRebuild, "a"},
+                            {30, 10, Verdict::UnverifiedCopy, "a"}};
+    const Json j = recovered_to_json(rb);
+    REQUIRE(j.size() == 4);
+    const char *want[] = {"block checksum verified", "parity cross-check agrees", "unverifiable rebuild", "unverified copy"};
+    for (size_t i = 0; i < 4; i++) {
+        REQUIRE(j[i].size() == 4);
+        CHECK(j[i][2].type() == Json::Type::String);
+        CHECK(j[i][2].as_string() == want[i]);
+        CHECK(j[i][3].as_string() == "a");
+    }
+}
+
+TEST_CASE("PartialRead outcome and byte counts", "[core]") {
     PartialRead pr;
-    CHECK(std::string(pr.verdict()) == "normal");
-    pr.recovered.push_back(Rebuilt{0, 10, Verdict::Unstated, "x"});
-    CHECK(std::string(pr.verdict()) == "recovered");
+    CHECK(std::string(pr.outcome()) == "normal");
+    pr.recovered.push_back(Rebuilt{0, 10, Verdict::UnverifiableRebuild, "x"});
+    CHECK(std::string(pr.outcome()) == "recovered");
     pr.failures.push_back(Gap{20, 5, "y"});
     pr.failures.push_back(Gap{40, 7, "y"});
-    CHECK(std::string(pr.verdict()) == "partial");
+    CHECK(std::string(pr.outcome()) == "partial");
     CHECK(pr.failed_bytes() == 12);
     CHECK(pr.recovered_bytes() == 10);
+}
+
+/* the deprecated verdict() of the whole read still answers, with the outcome's value */
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+TEST_CASE("PartialRead::verdict() is a deprecated alias of outcome()", "[core]") {
+    PartialRead pr;
+    CHECK(std::string(pr.verdict()) == std::string(pr.outcome()));
+    pr.recovered.push_back(Rebuilt{0, 10, Verdict::UnverifiableRebuild, "x"});
+    CHECK(std::string(pr.verdict()) == "recovered");
+    pr.failures.push_back(Gap{20, 5, "y"});
+    CHECK(std::string(pr.verdict()) == "partial");
+    CHECK(std::string(pr.verdict()) == std::string(pr.outcome()));
+    /* the per-range verdict of a Rebuilt is a different thing and is unchanged */
+    CHECK(std::string(verdict_str(pr.recovered[0].verdict)) == "unverifiable rebuild");
+}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+
+TEST_CASE("set_read_outcome writes outcome and the deprecated verdict duplicate", "[core]") {
+    for (const char *want : {"normal", "recovered", "partial"}) {
+        Json o = Json::object();
+        set_read_outcome(o, want);
+        REQUIRE(o.has("outcome"));
+        REQUIRE(o.has("verdict"));
+        CHECK(o.at("outcome").as_string() == want);
+        CHECK(o.at("verdict").as_string() == o.at("outcome").as_string());
+    }
 }
 
 TEST_CASE("merge(Gap) merges touching and overlapping ranges", "[core]") {
@@ -128,13 +179,21 @@ TEST_CASE("merge(Gap) merges touching and overlapping ranges", "[core]") {
 }
 
 TEST_CASE("merge(Rebuilt) merges only equal verdict and how", "[core]") {
-    auto m = merge({Rebuilt{0, 10, Verdict::Unstated, "P"}, Rebuilt{10, 10, Verdict::Unstated, "P"},
-                    Rebuilt{20, 10, Verdict::Unstated, "Q"}, Rebuilt{30, 10, Verdict::BlockChecksumVerified, "Q"},
+    auto m = merge({Rebuilt{0, 10, Verdict::UnverifiableRebuild, "P"}, Rebuilt{10, 10, Verdict::UnverifiableRebuild, "P"},
+                    Rebuilt{20, 10, Verdict::UnverifiableRebuild, "Q"}, Rebuilt{30, 10, Verdict::BlockChecksumVerified, "Q"},
                     Rebuilt{35, 10, Verdict::BlockChecksumVerified, "Q"}});
     REQUIRE(m.size() == 3);
     CHECK((m[0].off == 0 && m[0].len == 20 && m[0].how == "P"));
-    CHECK((m[1].off == 20 && m[1].len == 10 && m[1].how == "Q" && m[1].verdict == Verdict::Unstated));
+    CHECK((m[1].off == 20 && m[1].len == 10 && m[1].how == "Q" && m[1].verdict == Verdict::UnverifiableRebuild));
     CHECK((m[2].off == 30 && m[2].len == 15 && m[2].verdict == Verdict::BlockChecksumVerified));
+
+    /* the same detail with different verdicts never merges, whatever the order or the adjacency */
+    auto d = merge({Rebuilt{0, 10, Verdict::UnverifiableRebuild, "same"}, Rebuilt{10, 10, Verdict::UnverifiedCopy, "same"},
+                    Rebuilt{20, 10, Verdict::ParityCrossCheckAgrees, "same"},
+                    Rebuilt{30, 10, Verdict::BlockChecksumVerified, "same"}});
+    REQUIRE(d.size() == 4);
+    CHECK((d[0].verdict == Verdict::UnverifiableRebuild && d[1].verdict == Verdict::UnverifiedCopy &&
+           d[2].verdict == Verdict::ParityCrossCheckAgrees && d[3].verdict == Verdict::BlockChecksumVerified));
 }
 
 TEST_CASE("merge_any is the final merge of a file's ranges", "[core]") {
@@ -156,7 +215,7 @@ TEST_CASE("rebase and splice", "[core]") {
     std::vector<Gap> g{{1000, 5, "x"}};
     rebase(g, 1000, 7);
     CHECK(g[0].off == 7);
-    std::vector<Rebuilt> rb{{2000, 5, Verdict::Unstated, "h"}};
+    std::vector<Rebuilt> rb{{2000, 5, Verdict::UnverifiableRebuild, "h"}};
     rebase(rb, 2000, 0);
     CHECK(rb[0].off == 0);
 
@@ -165,14 +224,14 @@ TEST_CASE("rebase and splice", "[core]") {
     PartialRead src;
     src.data = {1, 2, 3};
     src.failures.push_back(Gap{501, 1, "f"});
-    src.recovered.push_back(Rebuilt{500, 1, Verdict::SingleReconstruction, "r"});
+    src.recovered.push_back(Rebuilt{500, 1, Verdict::UnverifiableRebuild, "r"});
     splice(dst, 4, src, 500, 104); /* src absolute 500 -> dst absolute 104 (dst_pos 4 of base 100) */
     CHECK(dst.data == std::vector<uint8_t>({0xEE, 0xEE, 0xEE, 0xEE, 1, 2, 3, 0xEE, 0xEE, 0xEE}));
     REQUIRE(dst.failures.size() == 1);
     CHECK(dst.failures[0].off == 105);
     REQUIRE(dst.recovered.size() == 1);
     CHECK(dst.recovered[0].off == 104);
-    CHECK(dst.recovered[0].verdict == Verdict::SingleReconstruction);
+    CHECK(dst.recovered[0].verdict == Verdict::UnverifiableRebuild);
 }
 
 TEST_CASE("BufferSource: data, and the tail past size is a Gap", "[core]") {
@@ -204,7 +263,7 @@ class GapAt : public Source {
             pr.failures.push_back(Gap{s, e - s, "inner"});
             std::memset(pr.data.data() + (s - off), 0, e - s);
         }
-        pr.recovered.push_back(Rebuilt{off, 1, Verdict::Unstated, "first byte"});
+        pr.recovered.push_back(Rebuilt{off, 1, Verdict::UnverifiableRebuild, "first byte"});
         return pr;
     }
 

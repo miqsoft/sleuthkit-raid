@@ -15,6 +15,15 @@
  * the volume, as the volume reader records it) with meta {"refused": true, "refusal_stage", "error"};
  * 2 usage; 1 any other error (stderr "[tsk_raidread] FAILED: <type>: <message>", no meta).
  *
+ * Every entry of the meta's "recovered" list is [offset, length, verdict, how]; the verdict is always
+ * a string, one of "block checksum verified", "parity cross-check agrees", "unverifiable rebuild",
+ * "unverified copy" (see tsk/raid/partial.hpp), never null.
+ *
+ * Where a meta object carries the read-level result of a whole read (the dRAID file-mode meta, each
+ * SnapRAID per-file entry), the value "normal" | "recovered" | "partial" is under "outcome". That is the
+ * preferred key; "verdict" in the same object is a deprecated duplicate with the same value, kept for
+ * existing consumers. It is not the per-range verdict of a "recovered" entry.
+ *
  * Mixed member sets: `--opt configuration=<id>` names the
  * configuration to read when the inputs hold several; a member-set refusal (MemberSetError, exit
  * 3, refusal_stage "member_set") writes the meta keys n_configurations, configuration_ids,
@@ -314,16 +323,7 @@ int file_mode(const Args &a) {
     meta["reader_module"] = fr.reader_module;
     meta["metadata_failures"] = fr.metadata_failures;
     meta["length"] = static_cast<uint64_t>(pr.data.size());
-    Json rec = Json::array();
-    for (const auto &r : merge(pr.recovered)) {
-        Json x = Json::array();
-        x.push_back(r.off);
-        x.push_back(r.len);
-        const char *v = verdict_str(r.verdict);
-        x.push_back(v ? Json(v) : Json());
-        x.push_back(r.how);
-        rec.push_back(std::move(x));
-    }
+    Json rec = recovered_to_json(pr.recovered);
     meta["recovered"] = std::move(rec);
 
     write_bytes(a.out_data, pr.data);
@@ -332,7 +332,7 @@ int file_mode(const Args &a) {
     if (const char *rl = std::getenv("RL_LABELS_OUT")) {
         if (*rl) {
             /* the rebuilt-label output: every rebuilt range (unmerged, file offsets),
-             * the detail strings by first appearance, the verdict where the reader states one */
+             * the detail strings by first appearance, the verdict of each range */
             Json ranges = Json::array();
             std::vector<std::string> details;
             if (fr.stats.has("_rl_details")) /* the backend's full _d() registration order */
@@ -346,8 +346,7 @@ int file_mode(const Args &a) {
                 x.push_back(r.off);
                 x.push_back(r.len);
                 x.push_back(static_cast<uint64_t>(di));
-                const char *v = verdict_str(r.verdict);
-                x.push_back(v ? Json(v) : Json());
+                x.push_back(Json(verdict_str(r.verdict)));
                 ranges.push_back(std::move(x));
             }
             std::set<std::string> sources;

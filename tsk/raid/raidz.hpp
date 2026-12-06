@@ -234,7 +234,7 @@ MirrorRead mirror_read_block_tolerant(uint64_t dva_off, uint64_t psize, int ashi
 /** The per-range verdict labels of one read_row_tolerant call
  *  (row-relative, before the caller's clipping): if "block checksum verified" is in the detail,
  *  every range of `own` (the call's rebuilt_out entries) is BlockChecksumVerified; otherwise
- *  each served position is ParityCrossCheckAgrees (cross-checked) or SingleReconstruction.
+ *  each served position is ParityCrossCheckAgrees (cross-checked) or UnverifiableRebuild.
  *  Empty when detail is nullopt. */
 struct LabelledRange {
     uint64_t off;
@@ -243,6 +243,12 @@ struct LabelledRange {
 };
 std::vector<LabelledRange> rebuilt_labels(const RowResult &res,
                                           const std::vector<std::pair<uint64_t, uint64_t>> &own);
+
+/** One verdict for everything a read_row_tolerant call rebuilt, for callers that report the row as a
+ *  whole: BlockChecksumVerified if the detail says the block checksum verified, ParityCrossCheckAgrees
+ *  if every served rebuilt position was cross-checked, otherwise UnverifiableRebuild (a range that
+ *  mixes both is labelled by the weaker claim). */
+Verdict row_verdict(const RowResult &res);
 
 /* ---- known zero sectors past the file's EOF ---------------------------------------------
  *

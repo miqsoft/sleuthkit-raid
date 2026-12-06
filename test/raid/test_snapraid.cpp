@@ -533,7 +533,7 @@ TEST_CASE("rebuild: every data disk present reads directly, no parity needed", "
     auto S = build(files, {"d0", "d1", "d2"}, {}, {}, 'k', /*with_parity=*/false);
     for (const auto &d : files) {
         auto res = S->arr->recover_file_partial(d.first, d.second.path, Mode::WithinLimit);
-        CHECK(res.verdict() == "normal");
+        CHECK(res.outcome() == "normal");
         CHECK(res.data == d.second.data);
         REQUIRE(res.recovered.size() == 1);
         CHECK(res.recovered[0].source == "direct");
@@ -550,7 +550,7 @@ TEST_CASE("rebuild: 1 missing data disk, whole block, hash-verified (every mode)
             auto S = build(files, present);
             auto res = S->arr->recover_file_partial(missing, files[missing].path, m);
             CHECK(res.failures.empty());
-            CHECK(res.verdict() == "recovered");
+            CHECK(res.outcome() == "recovered");
             CHECK(res.data == files[missing].data);
             REQUIRE(res.recovered.size() == 1);
             CHECK(res.recovered[0].source == "reconstructed");
@@ -585,7 +585,7 @@ TEST_CASE("rebuild: 2 and 3 missing data disks past the limit -- tail-check span
             const auto &truth = files[tg.first].data;
             auto res = S->arr->recover_file_partial(tg.first, files[tg.first].path, Mode::PastLimit);
             REQUIRE(res.data.size() == truth.size());
-            CHECK(res.verdict() == "partial");
+            CHECK(res.outcome() == "partial");
             if (!tg.second) {
                 CHECK(res.recovered.empty());
                 REQUIRE(res.failures.size() == 1);
@@ -635,7 +635,7 @@ TEST_CASE("rebuild: past the limit is refused without --past-limit (whole block,
                 if (present.count(d.first))
                     continue;
                 auto res = S->arr->recover_file_partial(d.first, d.second.path, m);
-                CHECK(res.verdict() == "partial");
+                CHECK(res.outcome() == "partial");
                 CHECK(res.recovered.empty());
                 REQUIRE(res.failures.size() == 1);
                 CHECK(res.failures[0].start == 0);
@@ -990,7 +990,7 @@ TEST_CASE("snapraid: target and a co-owner unreadable at different sectors -> th
     auto res = F->arr->recover_file_partial("d0", "a.bin", Mode::PastLimit, 8);
     CHECK(res.failures.empty());
     CHECK(res.data == F->files["d0"].data);
-    CHECK(res.verdict() == "recovered");
+    CHECK(res.outcome() == "recovered");
 }
 
 TEST_CASE("snapraid: two unknowns at one sector lose exactly that sector", "[snapraid][per_sector]") {
@@ -1050,6 +1050,32 @@ TEST_CASE("snapraid: one unreadable content-file copy does not abort the call (c
     CHECK(r.stats.at("snapraid_content_read_errors")[0][1].as_string().find(
               "/.snapraid.content: img0: /.snapraid.content has unreadable bytes at file offset 4096") == 0);
 }
+
+/* the read-level result: outcome() is the value, verdict() only a deprecated alias (and not a per-block verdict) */
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
+TEST_CASE("snapraid: PartialRecovery outcome() and the deprecated verdict() alias", "[snapraid][outcome]") {
+    PartialRecovery res;
+    CHECK(res.outcome() == "normal");
+    CHECK(res.verdict() == res.outcome());
+    RecoveredBlock direct{};
+    direct.source = "direct";
+    res.recovered.push_back(direct);
+    CHECK(res.outcome() == "normal");
+    RecoveredBlock rebuilt{};
+    rebuilt.source = "reconstructed";
+    res.recovered.push_back(rebuilt);
+    CHECK(res.outcome() == "recovered");
+    CHECK(res.verdict() == "recovered");
+    res.failures.push_back(UnrecoverableBlock{});
+    CHECK(res.outcome() == "partial");
+    CHECK(res.verdict() == "partial");
+}
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 /* ---- no content file -> the surviving data disks' own files ---------------------------------- */
 

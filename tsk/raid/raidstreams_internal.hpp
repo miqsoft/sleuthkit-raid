@@ -207,7 +207,8 @@ class Raid456Stream : public RaidStream {
     Block reconstruct_dual_data(int dd, int other, int pd, int qd, uint64_t oid, size_t length) const;
     Block reconstruct_probed(int dd, int pd, int qd, uint64_t oid, size_t length) const;
     bool pq_rebuilds(int dd, int pd, int qd, uint64_t oid, size_t length, Block &via_p, Block &via_q) const;
-    Block reconstruct_checked(int dd, int pd, int qd, uint64_t oid, size_t length, std::string &check) const;
+    Block reconstruct_checked(int dd, int pd, int qd, uint64_t oid, size_t length, std::string &check,
+                              Verdict &verdict) const;
 
     void read_span_partial(uint64_t pos, size_t length, uint64_t base, std::vector<uint8_t> &buf,
                            std::vector<Gap> &failures, std::vector<Rebuilt> &recovered, size_t level) const;

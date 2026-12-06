@@ -129,7 +129,8 @@ struct PartialRecovery {
     std::vector<uint8_t> data;
     std::vector<UnrecoverableBlock> failures;
     std::vector<RecoveredBlock> recovered;
-    std::string verdict() const {
+    /* The read-level outcome: "normal" | "recovered" | "partial". Not the per-range verdict of a RecoveredBlock. */
+    std::string outcome() const {
         if (!failures.empty())
             return "partial";
         for (const auto &r : recovered)
@@ -137,6 +138,8 @@ struct PartialRecovery {
                 return "recovered";
         return "normal";
     }
+    /* Deprecated alias of outcome(); it is the read-level outcome, not a range verdict. */
+    [[deprecated("use outcome()")]] std::string verdict() const { return outcome(); }
 };
 
 enum class Mode { WithinLimit, PastLimit, Legacy9d3f933 };

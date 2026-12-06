@@ -78,6 +78,15 @@ struct Backend {
     VolumeHandle (*open_volume)(const Request &);
 };
 
+/* The "recovered" list of the output contract: merge(recovered) as [offset, length, verdict, how]
+ * entries; the verdict is always one of the four verdict_str strings, never null. */
+Json recovered_to_json(const std::vector<Rebuilt> &recovered);
+
+/* Record the read-level outcome of a whole read ("normal" | "recovered" | "partial", PartialRead::outcome())
+ * in a meta object: under "outcome" (preferred) and, as a deprecated duplicate with the same value, under
+ * "verdict" (the key older consumers read). Not the per-range verdict of a "recovered" entry. */
+void set_read_outcome(Json &obj, const std::string &outcome);
+
 /* the dispatch table (backends.cpp); nullptr for an unknown format */
 const Backend *find_backend(const std::string &format);
 const std::vector<Backend> &all_backends();

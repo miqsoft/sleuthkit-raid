@@ -38,18 +38,23 @@ struct Gap {
 };
 
 /**
- * The reader's own check verdict for a rebuilt range. The string forms are the fixed
- * explicit verdicts of the output contract:
- *   BlockChecksumVerified  -> "block checksum verified"
- *   ParityCrossCheckAgrees -> "parity cross-check agrees"
- *   SingleReconstruction   -> "single reconstruction"
- *   Unstated               -> null: the verdict is carried by `how`, in the same wording as
- *                             the Dissect extension (md/DDF: "... P and Q rebuilds agree" /
- *                             "... unverified: ..."; Btrfs: "...; csum verified" / "... unverified: ...").
+ * The reader's own check verdict for a rebuilt range. Every recovered range carries exactly one of
+ * these; the set is closed and the string forms are the fixed explicit verdicts of the output contract:
+ *   BlockChecksumVerified  -> "block checksum verified"  checked against a format checksum or hash and
+ *                             matched (ZFS block checksum, Btrfs csum tree, SnapRAID block hash)
+ *   ParityCrossCheckAgrees -> "parity cross-check agrees" independent rebuilds agree (RAID6 P == Q,
+ *                             RAID-Z row cross-check)
+ *   UnverifiableRebuild    -> "unverifiable rebuild"     rebuilt from parity with nothing left to check
+ *                             it: single parity (RAID4/5, RAID-Z1 rows, dRAID with one parity),
+ *                             RAID6 with a second member unavailable, a Btrfs or SnapRAID range
+ *                             without a matching checksum
+ *   UnverifiedCopy         -> "unverified copy"          served from another mirror copy (RAID1/RAID10,
+ *                             ZFS mirror) that no checksum checked
+ * `how` stays the free-text detail; the verdict is never parsed back out of it.
  */
-enum class Verdict { Unstated, BlockChecksumVerified, ParityCrossCheckAgrees, SingleReconstruction };
+enum class Verdict { BlockChecksumVerified, ParityCrossCheckAgrees, UnverifiableRebuild, UnverifiedCopy };
 
-const char *verdict_str(Verdict v); /* nullptr for Unstated */
+const char *verdict_str(Verdict v); /* never nullptr */
 
 /** A byte range that came back correct only through reconstruction. */
 struct Rebuilt {
@@ -64,8 +69,10 @@ struct PartialRead {
     std::vector<Gap> failures;
     std::vector<Rebuilt> recovered;
 
-    /* "normal" | "recovered" | "partial" */
-    const char *verdict() const;
+    /* The read-level outcome: "normal" | "recovered" | "partial". Not the per-range Verdict of Rebuilt. */
+    const char *outcome() const;
+    /* Deprecated alias of outcome(); it is the read-level outcome, not a range verdict. */
+    [[deprecated("use outcome()")]] const char *verdict() const { return outcome(); }
     uint64_t failed_bytes() const;
     uint64_t recovered_bytes() const;
 };

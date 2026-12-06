@@ -526,7 +526,7 @@ Raid456Stream::Block Raid456Stream::reconstruct_probed(int dd, int pd, int qd, u
 }
 
 Raid456Stream::Block Raid456Stream::reconstruct_checked(int dd, int pd, int qd, uint64_t oid, size_t length,
-                                                        std::string &check) const {
+                                                        std::string &check, Verdict &verdict) const {
     if (m_level == 6 && pd >= 0 && qd >= 0) {
         Block via_p, via_q;
         if (pq_rebuilds(dd, pd, qd, oid, length, via_p, via_q)) {
@@ -541,6 +541,7 @@ Raid456Stream::Block Raid456Stream::reconstruct_checked(int dd, int pd, int qd, 
                                               " bytes differ)");
             }
             check = "P and Q rebuilds agree";
+            verdict = Verdict::ParityCrossCheckAgrees;
             return via_p;
         }
     }
@@ -552,6 +553,8 @@ Raid456Stream::Block Raid456Stream::reconstruct_checked(int dd, int pd, int qd, 
     } catch (const MemberOSError &) {
         block = reconstruct_probed(dd, pd, qd, oid, length);
     }
+    /* a rebuild with nothing left to check it against: RAID6 with a second member unavailable, or single parity */
+    verdict = Verdict::UnverifiableRebuild;
     if (m_level == 6)
         check = "unverified: a second member is unavailable here, no independent parity to cross-check";
     else
@@ -599,8 +602,9 @@ void Raid456Stream::read_span_partial(uint64_t pos, size_t length, uint64_t base
 
     Block block;
     std::string check;
+    Verdict verdict = Verdict::UnverifiableRebuild;
     try {
-        block = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check);
+        block = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check, verdict);
     } catch (const RAIDError &e) {
         if (can_split) {
             split_span(pos, length, base, buf, failures, recovered, level);
@@ -617,7 +621,7 @@ void Raid456Stream::read_span_partial(uint64_t pos, size_t length, uint64_t base
         return;
     }
     std::copy(block.begin(), block.end(), buf.begin() + static_cast<size_t>(pos - base));
-    recovered.push_back({pos, length, Verdict::Unstated, detail + "; " + check});
+    recovered.push_back({pos, length, verdict, detail + "; " + check});
 }
 
 void Raid456Stream::split_span(uint64_t pos, size_t length, uint64_t base, std::vector<uint8_t> &buf,
@@ -638,8 +642,9 @@ Raid456Stream::Block Raid456Stream::read_unit(uint64_t pos, size_t length, std::
     Info in = stripe_read_info(pos);
     const uint64_t oid = in.stripe * stripe_size + in.offset_in_stripe;
     std::string check;
+    Verdict verdict;
     if (!present(in.dd)) {
-        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check);
+        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check, verdict);
         detail = "disk " + std::to_string(in.dd) + " missing from disk_map; " + check;
         rebuilt = true;
         return b;
@@ -648,7 +653,7 @@ Raid456Stream::Block Raid456Stream::read_unit(uint64_t pos, size_t length, std::
         rebuilt = false;
         return read_disk_block(in.dd, oid, length);
     } catch (const MemberOSError &ose) {
-        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check);
+        Block b = reconstruct_checked(in.dd, in.pd, in.qd, oid, length, check, verdict);
         detail = "read of disk " + std::to_string(in.dd) + " failed (" + ose.what() + "), reconstructed; " + check;
         rebuilt = true;
         return b;

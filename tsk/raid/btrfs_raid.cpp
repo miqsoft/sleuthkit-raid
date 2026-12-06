@@ -673,7 +673,8 @@ void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uin
         return;
     }
     std::memcpy(x.buf.data() + (pos - x.base), data.data(), length);
-    if (detail) x.recovered.push_back(Rebuilt{pos, length, Verdict::Unstated, *detail});
+    /* a parity rebuild: nothing has checked it yet (verify_rebuilt upgrades it when the csum tree can) */
+    if (detail) x.recovered.push_back(Rebuilt{pos, length, Verdict::UnverifiableRebuild, *detail});
 }
 
 } // namespace
@@ -746,6 +747,7 @@ std::vector<Rebuilt> ChunkStream::verify_rebuilt(uint64_t offset, size_t length,
     struct Outcome {
         int kind; /* 0 ok, 1 bad, 2 unverified */
         std::string text;
+        Verdict verdict = Verdict::UnverifiableRebuild; /* kind 0: BlockChecksumVerified */
     };
     std::map<uint64_t, Outcome> outcome;
 
@@ -788,7 +790,7 @@ std::vector<Rebuilt> ChunkStream::verify_rebuilt(uint64_t offset, size_t length,
                         why = std::string("unverified: csum lookup failed (") + exc.what() + ")";
                     }
                     if (ok.has_value() && *ok)
-                        outcome[s] = Outcome{0, "csum verified"};
+                        outcome[s] = Outcome{0, "csum verified", Verdict::BlockChecksumVerified};
                     else if (ok.has_value())
                         outcome[s] = Outcome{1, std::string(REBUILD_CSUM_MISMATCH) + ": rebuilt data sector at logical " +
                                                     hex(s) +
@@ -814,10 +816,11 @@ std::vector<Rebuilt> ChunkStream::verify_rebuilt(uint64_t offset, size_t length,
                 failures.push_back(Gap{p, q - p, o.text});
             } else {
                 std::string detail = r.how + "; " + o.text;
-                if (!nr.empty() && nr.back().off + nr.back().len == p && nr.back().how == detail)
+                if (!nr.empty() && nr.back().off + nr.back().len == p && nr.back().how == detail &&
+                    nr.back().verdict == o.verdict)
                     nr.back().len += q - p;
                 else
-                    nr.push_back(Rebuilt{p, q - p, Verdict::Unstated, detail});
+                    nr.push_back(Rebuilt{p, q - p, o.verdict, detail});
             }
             p = q;
         }

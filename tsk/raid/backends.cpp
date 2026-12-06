@@ -11,6 +11,24 @@
 
 namespace tsk_raid {
 
+Json recovered_to_json(const std::vector<Rebuilt> &recovered) {
+    Json rec = Json::array();
+    for (const auto &r : merge(recovered)) {
+        Json x = Json::array();
+        x.push_back(r.off);
+        x.push_back(r.len);
+        x.push_back(Json(verdict_str(r.verdict)));
+        x.push_back(r.how);
+        rec.push_back(std::move(x));
+    }
+    return rec;
+}
+
+void set_read_outcome(Json &obj, const std::string &outcome) {
+    obj["outcome"] = outcome;
+    obj["verdict"] = outcome; /* deprecated duplicate of "outcome", kept for existing consumers */
+}
+
 /* "plain": one member image that holds the file system directly, no RAID layer. Not one of
  * the corpus formats; it is the no-redundancy baseline reader and lets the CLI, MemberSource
  * and read_file_runs be exercised end to end without any RAID backend. */

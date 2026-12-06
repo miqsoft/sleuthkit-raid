@@ -668,7 +668,10 @@ TEST_CASE("btrfs: every rebuilt sector is checked against the csum tree", "[btrf
         CHECK(pr.failures.empty());
         CHECK(equal_logical(L, pr));
         REQUIRE(!pr.recovered.empty());
-        for (auto &r : pr.recovered) CHECK(r.how == "stripe 0 missing; csum verified");
+        for (auto &r : pr.recovered) {
+            CHECK(r.how == "stripe 0 missing; csum verified");
+            CHECK(r.verdict == Verdict::BlockChecksumVerified);
+        }
         CHECK(v.calls == 2 * 16);
     }
     SECTION("stale parity: rebuild_csum_mismatch gap, rebuilt bytes zero, direct bytes kept") {
@@ -702,10 +705,16 @@ TEST_CASE("btrfs: every rebuilt sector is checked against the csum tree", "[btrf
         PartialRead pr = cs->read_partial(C0, 65536 * 4);
         CHECK(pr.failures.empty());
         REQUIRE(!pr.recovered.empty());
-        for (auto &r : pr.recovered) CHECK(r.how == "stripe 2 missing; unverified: test says no checksum");
+        for (auto &r : pr.recovered) {
+            CHECK(r.how == "stripe 2 missing; unverified: test says no checksum");
+            CHECK(r.verdict == Verdict::UnverifiableRebuild);
+        }
         v.mode = 2;
         PartialRead q = cs->read_partial(C0, 65536 * 4);
-        for (auto &r : q.recovered) CHECK(r.how == "stripe 2 missing; unverified: csum lookup failed (boom)");
+        for (auto &r : q.recovered) {
+            CHECK(r.how == "stripe 2 missing; unverified: csum lookup failed (boom)");
+            CHECK(r.verdict == Verdict::UnverifiableRebuild);
+        }
     }
     SECTION("part of the sector unrecoverable: unverified, no mismatch verdict") {
         Layout L = make_layout(BG_RAID5, 3);
@@ -724,6 +733,7 @@ TEST_CASE("btrfs: every rebuilt sector is checked against the csum tree", "[btrf
         CHECK(pr.recovered[0].off == C0);
         CHECK(pr.recovered[0].how ==
               "stripe read failed (I/O error: test bad sector), reconstructed; unverified: part of the sector is unrecoverable");
+        CHECK(pr.recovered[0].verdict == Verdict::UnverifiableRebuild);
     }
     SECTION("a sector straddling the request is fetched whole for the check") {
         Layout L = make_layout(BG_RAID5, 3);
@@ -735,6 +745,7 @@ TEST_CASE("btrfs: every rebuilt sector is checked against the csum tree", "[btrf
         CHECK(pr.failures.empty());
         REQUIRE(pr.recovered.size() == 1);
         CHECK(pr.recovered[0].how == "stripe 0 missing; csum verified");
+        CHECK(pr.recovered[0].verdict == Verdict::BlockChecksumVerified);
         CHECK(equal_logical(L, pr, 1000));
     }
 }
@@ -856,6 +867,7 @@ TEST_CASE("btrfs: degraded fixtures (Dissect's own partial-profile cases)", "[bt
             for (auto &r : fr.pr.recovered) {
                 CHECK(r.how.size() > 15);
                 CHECK(r.how.substr(r.how.size() - 15) == "; csum verified");
+                CHECK(r.verdict == Verdict::BlockChecksumVerified);
             }
         }
     }
@@ -1214,7 +1226,10 @@ TEST_CASE("btrfs: BtrfsPool::read_partial over the pool's logical address space"
         CHECK(pr.failures.empty());
         CHECK(pr.data == large_txt());
         REQUIRE(!pr.recovered.empty());
-        for (auto &r : pr.recovered) CHECK(r.how == "stripe 1 missing; csum verified");
+        for (auto &r : pr.recovered) {
+            CHECK(r.how == "stripe 1 missing; csum verified");
+            CHECK(r.verdict == Verdict::BlockChecksumVerified);
+        }
     }
     {
         /* unreadable member bytes with no redundancy left: Gaps (the old read() returned zeros) */

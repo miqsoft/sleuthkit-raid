@@ -552,7 +552,7 @@ PartialRead DraidStream::read_block_partial(size_t index) {
             for (const auto &s : bk.served[j]) {
                 const uint64_t lo = s.first, hi = std::min<uint64_t>(s.first + s.second, row.data_size);
                 if (hi > lo)
-                    out.recovered.push_back(Rebuilt{row.abd_offset + lo, hi - lo, Verdict::Unstated, how});
+                    out.recovered.push_back(Rebuilt{row.abd_offset + lo, hi - lo, Verdict::BlockChecksumVerified, how});
             }
         }
         return out;
@@ -596,7 +596,7 @@ PartialRead DraidStream::read_block_partial_base(size_t index) {
             for (const auto &col : data_cols) {
                 const int64_t take = std::min<int64_t>(int64_t(col.size), end - pos);
                 if (take > 0 && std::find(missing_data.begin(), missing_data.end(), col.devidx) != missing_data.end())
-                    out.recovered.push_back(Rebuilt{uint64_t(pos), uint64_t(take), Verdict::Unstated,
+                    out.recovered.push_back(Rebuilt{uint64_t(pos), uint64_t(take), Verdict::UnverifiableRebuild,
                                                     where + ": data column on child " + std::to_string(col.devidx) +
                                                         " reconstructed from parity (missing children " +
                                                         py_list(missing) + ")"});
@@ -662,6 +662,7 @@ PartialRead DraidStream::read_block_partial_base(size_t index) {
                 }
             }
             if (unavailable) {
+                const Verdict rv = raidz::row_verdict(tol);
                 const std::string how = where + ": data column on child " + std::to_string(col.devidx) +
                                         " rebuilt around unreadable sectors (" + detail + ")";
                 uint64_t cur = pos;
@@ -669,11 +670,11 @@ PartialRead DraidStream::read_block_partial_base(size_t index) {
                     if (lh.second <= cur || lh.first >= pos + take)
                         continue;
                     if (lh.first > cur)
-                        out.recovered.push_back(Rebuilt{row.abd_offset + cur, lh.first - cur, Verdict::Unstated, how});
+                        out.recovered.push_back(Rebuilt{row.abd_offset + cur, lh.first - cur, rv, how});
                     cur = std::max(cur, lh.second);
                 }
                 if (cur < pos + take)
-                    out.recovered.push_back(Rebuilt{row.abd_offset + cur, pos + take - cur, Verdict::Unstated, how});
+                    out.recovered.push_back(Rebuilt{row.abd_offset + cur, pos + take - cur, rv, how});
             }
             pos += take;
         }
@@ -1714,7 +1715,7 @@ VolumeHandle draid_open_volume(const Request &req) {
     m["read_length_bytes"] = file_size;
     m["failures"] = failures;
     m["recovered"] = recovered;
-    m["verdict"] = any_fail ? "partial" : any_rec ? "recovered" : "normal";
+    set_read_outcome(m, any_fail ? "partial" : any_rec ? "recovered" : "normal");
     Json geometry = Json::object();
     geometry["children"] = config.children;
     geometry["nparity"] = config.nparity;

@@ -488,7 +488,7 @@ PartialRead Raid10Stream::read_partial(uint64_t offset, size_t length) {
                     } else {
                         std::copy(sdata.begin(), sdata.end(), out.data.begin() + buf_offset + p);
                         if (sdev != dev)
-                            append_coalesced(srec, Rebuilt{pos + p, step, Verdict::Unstated,
+                            append_coalesced(srec, Rebuilt{pos + p, step, Verdict::UnverifiedCopy,
                                                            "primary device " + std::to_string(dev) +
                                                                " unavailable/unreadable, used mirror copy on device " +
                                                                std::to_string(sdev)});
@@ -501,7 +501,7 @@ PartialRead Raid10Stream::read_partial(uint64_t offset, size_t length) {
         } else {
             std::copy(data.begin(), data.end(), out.data.begin() + buf_offset);
             if (used_dev != dev)
-                out.recovered.push_back({pos, read_length, Verdict::Unstated,
+                out.recovered.push_back({pos, read_length, Verdict::UnverifiedCopy,
                                          "primary device " + std::to_string(dev) +
                                              " unavailable/unreadable, used mirror copy on device " +
                                              std::to_string(used_dev)});

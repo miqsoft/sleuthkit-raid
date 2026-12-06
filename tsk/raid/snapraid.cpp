@@ -867,7 +867,7 @@ Json file_record(const SnapSet &S, const FileEntry &f, const std::string &disk, 
     for (const auto &b : f.blocks)
         bp.push_back(b.position);
     r["block_positions"] = bp;
-    r["verdict"] = res.verdict();
+    set_read_outcome(r, res.outcome());
     Json fl = Json::array(), rl = Json::array(), fs = Json::array(), rs = Json::array();
     for (const auto &x : res.failures) {
         Json e = Json::array();
@@ -947,7 +947,8 @@ void add_ranges(PartialRead &pr, const std::vector<FailSpan> &fails, const std::
         uint64_t s = x.off, e = std::min(x.off + x.len, limit);
         if (s < e)
             pr.recovered.push_back({base + s, e - s,
-                                    (x.verified && *x.verified) ? Verdict::BlockChecksumVerified : Verdict::Unstated,
+                                    (x.verified && *x.verified) ? Verdict::BlockChecksumVerified
+                                                                : Verdict::UnverifiableRebuild,
                                     x.detail});
     }
 }

@@ -715,6 +715,12 @@ TEST_CASE("RAID-Z3: R is used when P and Q are gone; PQR solves three data colum
                         "given; every rebuilt sector cross-checked between parities, all agree");
     for (const auto &l : rebuilt_labels(r4, {}))
         CHECK(l.verdict == Verdict::ParityCrossCheckAgrees);
+    /* the whole-row verdict follows the same evidence */
+    CHECK(row_verdict(r1) == Verdict::BlockChecksumVerified);
+    CHECK(row_verdict(r3) == Verdict::UnverifiableRebuild);
+    CHECK(row_verdict(r4) == Verdict::ParityCrossCheckAgrees);
+    for (const auto &l : rebuilt_labels(r3, {}))
+        CHECK(l.verdict == Verdict::UnverifiableRebuild);
 }
 
 namespace {

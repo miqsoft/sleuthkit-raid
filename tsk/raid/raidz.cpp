@@ -1427,8 +1427,19 @@ std::vector<LabelledRange> rebuilt_labels(const RowResult &res,
     }
     for (const auto &s : res.served)
         v.push_back(LabelledRange{s.off, s.len,
-                                  s.cross_checked ? Verdict::ParityCrossCheckAgrees : Verdict::SingleReconstruction});
+                                  s.cross_checked ? Verdict::ParityCrossCheckAgrees : Verdict::UnverifiableRebuild});
     return v;
+}
+
+Verdict row_verdict(const RowResult &res) {
+    if (res.detail && res.detail->find("block checksum verified") != std::string::npos)
+        return Verdict::BlockChecksumVerified;
+    if (res.served.empty())
+        return Verdict::UnverifiableRebuild;
+    for (const auto &s : res.served)
+        if (!s.cross_checked)
+            return Verdict::UnverifiableRebuild;
+    return Verdict::ParityCrossCheckAgrees;
 }
 
 /* ---- known zero sectors past EOF (see raidz.hpp) ----------------------------------------- */
@@ -2329,7 +2340,7 @@ FileResult zfs_mirror_read_file(const Request &req, const Json &zb) {
             n_recovered_ranges++;
             recovered_bytes += n;
             r.pr.recovered.push_back(Rebuilt{fo, n, res.checksum_ok && *res.checksum_ok ? Verdict::BlockChecksumVerified
-                                                                                         : Verdict::Unstated,
+                                                                                         : Verdict::UnverifiedCopy,
                                              res.pieced ? "mirror: pieced per sector from the readable copies"
                                                         : "mirror: served by a later copy"});
         }
@@ -3255,13 +3266,14 @@ class RaidzVolume : public RaidStream {
                     }
                 }
                 if (r.detail) {
+                    const Verdict rv = raidz::row_verdict(r);
                     uint64_t cur = slice_start;
                     std::vector<raidz::RowFailure> fl = r.failures; /* already sorted */
                     fl.push_back(raidz::RowFailure{slice_end, 0, ""});
                     for (const auto &f : fl) {
                         const uint64_t seg_end = std::min(std::max(f.off, slice_start), slice_end);
                         if (seg_end > cur)
-                            pr.recovered.push_back(Rebuilt{row_start + cur, seg_end - cur, Verdict::Unstated,
+                            pr.recovered.push_back(Rebuilt{row_start + cur, seg_end - cur, rv,
                                                            "Row " + std::to_string(row) + ": " + *r.detail});
                         cur = std::max(cur, std::min(f.off + f.len, slice_end));
                     }
@@ -3293,7 +3305,7 @@ class RaidzVolume : public RaidStream {
                 continue;
             }
             if (!missing_data.empty())
-                pr.recovered.push_back(Rebuilt{abs_start, abs_len, Verdict::Unstated,
+                pr.recovered.push_back(Rebuilt{abs_start, abs_len, Verdict::UnverifiableRebuild,
                                                "Row " + std::to_string(row) + ": reconstructed (missing data devidx " +
                                                    missing_repr + ")"});
             std::copy(row_bytes.begin() + long(slice_start), row_bytes.begin() + long(slice_end),
