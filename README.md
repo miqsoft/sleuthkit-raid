@@ -52,4 +52,4 @@ We are submitting these changes to The Sleuth Kit one at a time. The RAID layer 
 
 ## Note
 
-This is the pinned release that produced the paper's results. It was prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. No code path was changed. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
+The first commit (`fd87e36`, Release snapshot) is the pinned code that produced the paper's results. It was prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. That preparation changed no code path. Later commits change code: fixes for bugs found after the paper, and a check verdict on every recovered range (`recovered` entries in the JSON output). To reproduce the paper's numbers, check out the pinned commit. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
