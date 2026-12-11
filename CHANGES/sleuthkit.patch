@@ -8351,10 +8351,10 @@ index 0000000..855ac33
 +V_PRED(777, 2, 9702061931657977966ULL, "disk 0 missing from disk_map")
 diff --git a/test/raid/test_btrfs.cpp b/test/raid/test_btrfs.cpp
 new file mode 100644
-index 0000000..2a44db5
+index 0000000..e51eaf6
 --- /dev/null
 +++ b/test/raid/test_btrfs.cpp
-@@ -0,0 +1,1399 @@
+@@ -0,0 +1,1607 @@
 +/* btrfs backend unit tests.
 + *
 + * Part 1 (always run): synthetic chunk layouts built in memory for every profile (SINGLE, DUP,
@@ -8552,6 +8552,32 @@ index 0000000..2a44db5
 +    return std::memcmp(pr.data.data(), L.logical.data() + off, pr.data.size()) == 0;
 +}
 +
++/* A mirror profile (RAID1/RAID1C3/RAID1C4/DUP/RAID10): the 512-byte logical units (offsets from C0 / 512)
++ * whose first copy (stripe 0; RAID10: the first stripe of the column's mirror group) is on a missing
++ * device while another copy is present -- the units a read serves from a later copy. */
++std::set<uint64_t> later_copy_units(const Layout &L) {
++    std::set<uint64_t> out;
++    for (uint64_t l = 0; l < L.length; l += 512) {
++        int first = 0, ncopies = L.n;
++        if (L.type & BG_RAID10) {
++            first = (int)(((l / L.sl) % (uint64_t)(L.n / L.sub)) * L.sub);
++            ncopies = L.sub;
++        }
++        bool other = false;
++        for (int j = 1; j < ncopies; j++) other = other || !L.missing[L.stripe_dev[first + j]];
++        if (L.missing[L.stripe_dev[first]] && other) out.insert(l / 512);
++    }
++    return out;
++}
++
++/* the 512-byte units (offsets from C0 / 512) the recovered ranges cover */
++std::set<uint64_t> recovered_units(const PartialRead &pr) {
++    std::set<uint64_t> out;
++    for (const auto &r : pr.recovered)
++        for (uint64_t p = r.off - C0; p < r.off - C0 + r.len; p += 512) out.insert(p / 512);
++    return out;
++}
++
 +/* A verifier with known-good crc32c per sector; behaviour switchable per test. */
 +class FakeVerifier : public CsumVerifier {
 +  public:
@@ -8674,7 +8700,10 @@ index 0000000..2a44db5
 +    auto cs2 = make_stream(L);
 +    PartialRead pr2 = cs2->read_partial(C0, L.length);
 +    CHECK(pr2.failures.empty());
-+    CHECK(pr2.recovered.empty()); /* mirror reads are not reconstructions */
++    /* column 1's first copy (stripe 2) is missing: its bytes come from stripe 3, an unverified copy */
++    CHECK(recovered_units(pr2) == later_copy_units(L));
++    CHECK(recovered_units(pr2).size() * 512 == L.length / 2);
++    for (auto &r : pr2.recovered) CHECK(r.verdict == Verdict::UnverifiedCopy);
 +    CHECK(equal_logical(L, pr2));
 +}
 +
@@ -8698,8 +8727,16 @@ index 0000000..2a44db5
 +        PartialRead pr = cs->read_partial(C0, L.length);
 +        CHECK(pr.failures.empty());
 +        CHECK(equal_logical(L, pr));
-+        CHECK(pr.recovered.empty() == !c.rebuilt);
-+        for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
++        if (c.rebuilt) { /* parity rebuilds */
++            CHECK(!pr.recovered.empty());
++            for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
++        } else { /* mirror reads: tagged exactly where the first copy is missing */
++            CHECK(recovered_units(pr) == later_copy_units(L));
++            for (auto &r : pr.recovered) {
++                CHECK(r.verdict == Verdict::UnverifiedCopy);
++                CHECK(r.how.find("unavailable/unreadable, used mirror copy on stripe ") != std::string::npos);
++            }
++        }
 +    }
 +    /* beyond tolerance: ChunkStream.add throws */
 +    struct B {
@@ -8810,7 +8847,14 @@ index 0000000..2a44db5
 +            REQUIRE(!pr.failures.empty());
 +            CHECK(pr.failures[0].reason == b.reason);
 +        }
-+        for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
++        if (b.t & BG_RAID56_MASK) {
++            for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
++        } else if (b.t & (BG_RAID1_MASK | BG_DUP | BG_RAID10)) { /* a later copy served: tagged, nothing else */
++            CHECK(recovered_units(pr) == later_copy_units(L));
++            for (auto &r : pr.recovered) CHECK(r.verdict == Verdict::UnverifiedCopy);
++        } else {
++            CHECK(pr.recovered.empty());
++        }
 +    }
 +    /* within tolerance the flag changes nothing: beyond_tolerance false, the same rebuild */
 +    Layout L = make_layout(BG_RAID5, 3);
@@ -8955,7 +8999,7 @@ index 0000000..2a44db5
 +            if (r.how.find("short read on stripe") != std::string::npos) saw_short = true;
 +        CHECK(saw_short);
 +    }
-+    SECTION("RAID1 / DUP / RAID10: a bad or short copy is replaced by the other copy, not labelled rebuilt") {
++    SECTION("RAID1 / DUP / RAID10: a bad or short copy is replaced by the other copy, tagged unverified copy") {
 +        for (uint64_t t : {uint64_t(BG_RAID1), uint64_t(BG_DUP), uint64_t(BG_RAID10), uint64_t(BG_RAID1C3)}) {
 +            Layout L = make_layout(t, t == BG_RAID10 ? 4 : t == BG_RAID1C3 ? 3 : 2);
 +            L.devs[0]->bad.push_back({L.stripe_off[0] + 5000, 3000});
@@ -8963,7 +9007,15 @@ index 0000000..2a44db5
 +            PartialRead pr = cs->read_partial(C0, L.length);
 +            INFO(profile_name(t));
 +            CHECK(pr.failures.empty());
-+            CHECK(pr.recovered.empty());
++            /* the read unit whose first copy failed (RAID10: column 0 of row 0; else the whole chunk span)
++             * came from the next copy */
++            REQUIRE(pr.recovered.size() == 1);
++            CHECK(pr.recovered[0].off == C0);
++            CHECK(pr.recovered[0].len == (t == BG_RAID10 ? 65536 : L.length));
++            CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
++            CHECK(pr.recovered[0].how == std::string("primary stripe 0 (devid 1) unavailable/unreadable, used mirror "
++                                                     "copy on stripe 1 (devid ") +
++                                             (t == BG_DUP ? "1)" : "2)"));
 +            CHECK(equal_logical(L, pr));
 +        }
 +        Layout L = make_layout(BG_RAID1, 2);
@@ -8971,6 +9023,8 @@ index 0000000..2a44db5
 +        auto cs = make_stream(L);
 +        PartialRead pr = cs->read_partial(C0, L.length);
 +        CHECK(pr.failures.empty());
++        REQUIRE(pr.recovered.size() == 1);
++        CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
 +        CHECK(equal_logical(L, pr));
 +    }
 +    SECTION("RAID1: both copies bad at one position: exactly that position is a gap") {
@@ -8986,6 +9040,13 @@ index 0000000..2a44db5
 +        std::vector<uint8_t> want = L.logical;
 +        std::fill(want.begin() + 6144, want.begin() + 7168, 0);
 +        CHECK(pr.data == want);
++        /* only the bytes copy 1 served around the gap are tagged; copy 0 served the rest */
++        REQUIRE(pr.recovered.size() == 2);
++        CHECK(pr.recovered[0].off == C0 + 4096);
++        CHECK(pr.recovered[0].len == 2048);
++        CHECK(pr.recovered[1].off == C0 + 7168);
++        CHECK(pr.recovered[1].len == 1024);
++        for (auto &r : pr.recovered) CHECK(r.verdict == Verdict::UnverifiedCopy);
 +    }
 +    SECTION("SINGLE / RAID0: no redundancy, the unreadable 512 B are gaps") {
 +        Layout L = make_layout(BG_RAID0, 2);
@@ -8995,6 +9056,153 @@ index 0000000..2a44db5
 +        REQUIRE(pr.failures.size() == 1);
 +        CHECK(pr.failures[0].off == C0 + 65536 + 512);
 +        CHECK(pr.failures[0].len == 512);
++    }
++}
++
++TEST_CASE("btrfs: bytes served by a later mirror copy are tagged unverified copy, first-copy bytes are not",
++          "[btrfs]") {
++    SECTION("RAID1: the first stripe's device missing") {
++        Layout L = make_layout(BG_RAID1, 2);
++        L.missing[0] = true;
++        auto cs = make_stream(L);
++        PartialRead pr = cs->read_partial(C0, L.length);
++        CHECK(pr.failures.empty());
++        CHECK(equal_logical(L, pr));
++        REQUIRE(pr.recovered.size() == 1);
++        CHECK(pr.recovered[0].off == C0);
++        CHECK(pr.recovered[0].len == L.length);
++        CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
++        CHECK(std::string(verdict_str(pr.recovered[0].verdict)) == "unverified copy");
++        CHECK(pr.recovered[0].how ==
++              "primary stripe 0 (devid 1) unavailable/unreadable, used mirror copy on stripe 1 (devid 2)");
++        CHECK(pr.outcome() == std::string("recovered"));
++    }
++    SECTION("RAID1: an unread range on the first copy tags exactly the read unit the second copy served") {
++        Layout L = make_layout(BG_RAID1, 2);
++        L.devs[0]->bad.push_back({L.stripe_off[0] + 8192, 512});
++        auto cs = make_stream(L);
++        PartialRead hit = cs->read_partial(C0 + 8192, 4096);
++        CHECK(hit.failures.empty());
++        CHECK(equal_logical(L, hit, 8192));
++        REQUIRE(hit.recovered.size() == 1);
++        CHECK(hit.recovered[0].off == C0 + 8192);
++        CHECK(hit.recovered[0].len == 4096);
++        CHECK(hit.recovered[0].verdict == Verdict::UnverifiedCopy);
++        PartialRead miss = cs->read_partial(C0, 4096); /* the first copy reads: no tag */
++        CHECK(miss.failures.empty());
++        CHECK(miss.recovered.empty());
++        CHECK(equal_logical(L, miss));
++    }
++    SECTION("first copy present (a later copy missing): no tag") {
++        struct P {
++            uint64_t t;
++            int n;
++            std::vector<int> drop;
++        } cases[] = {{BG_RAID1, 2, {1}}, {BG_RAID1C3, 3, {2}}, {BG_RAID1C4, 4, {1, 3}}, {BG_RAID10, 4, {1, 3}}};
++        for (auto &c : cases) {
++            Layout L = make_layout(c.t, c.n);
++            for (int d : c.drop) L.missing[d] = true;
++            auto cs = make_stream(L);
++            INFO(profile_name(c.t));
++            PartialRead pr = cs->read_partial(C0, L.length);
++            CHECK(pr.failures.empty());
++            CHECK(pr.recovered.empty());
++            CHECK(equal_logical(L, pr));
++        }
++    }
++    SECTION("the csum pass leaves a copy alone: no bytes zeroed, the tag stays unverified copy") {
++        Layout L = make_layout(BG_RAID1, 2);
++        L.missing[0] = true;
++        auto cs = make_stream(L);
++        FakeVerifier v(L, 4096);
++        for (auto &g : v.good) g.second ^= 1; /* every sector would mismatch, were it checked */
++        cs->set_verifier(&v);
++        PartialRead pr = cs->read_partial(C0, L.length);
++        CHECK(pr.failures.empty());
++        CHECK(equal_logical(L, pr));
++        REQUIRE(pr.recovered.size() == 1);
++        CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
++        CHECK(v.calls == 0);
++    }
++}
++
++/* The synthetic cases of the Dissect extension's dissect.btrfs/tests/test_mirror_copy_tags.py on this
++ * file's layouts, with the same expected ranges: a span the first copy did not serve is tagged whole;
++ * when every copy fails somewhere in it, only the 4 KiB / 512 B sub-blocks another copy served,
++ * coalesced within the unit. */
++TEST_CASE("btrfs: copy tags match the Dissect extension's cases (sub-block retry, RAID10 groups)", "[btrfs]") {
++    auto copy_units = [](const PartialRead &pr) {
++        std::vector<std::pair<uint64_t, uint64_t>> v;
++        for (const auto &r : pr.recovered) {
++            CHECK(r.verdict == Verdict::UnverifiedCopy);
++            v.emplace_back(r.off - C0, r.len);
++        }
++        return v;
++    };
++    using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
++    const uint64_t SL = 65536;
++    SECTION("every copy bad somewhere in one span: only copy 0's bad sub-block is tagged") {
++        for (auto p : std::vector<std::pair<uint64_t, int>>{{BG_RAID1, 2}, {BG_RAID1C3, 3}, {BG_RAID1C4, 4}, {BG_DUP, 2}}) {
++            Layout L = make_layout(p.first, p.second);
++            for (int i = 0; i < p.second; i++)
++                L.devs[L.stripe_dev[i]]->bad.push_back({L.stripe_off[i] + SL + i * 8192, 4096});
++            auto cs = make_stream(L);
++            INFO(profile_name(p.first));
++            PartialRead pr = cs->read_partial(C0, L.length);
++            CHECK(pr.failures.empty());
++            CHECK(equal_logical(L, pr));
++            CHECK(copy_units(pr) == Ranges{{SL, 4096}});
++        }
++    }
++    SECTION("pieces next to a gap: tagged per side, the gap unchanged") {
++        Layout L = make_layout(BG_RAID1, 2);
++        L.devs[0]->bad.push_back({L.stripe_off[0] + 2 * SL, 4096});
++        L.devs[1]->bad.push_back({L.stripe_off[1] + 2 * SL + 1024, 512});
++        auto cs = make_stream(L);
++        PartialRead pr = cs->read_partial(C0, L.length);
++        REQUIRE(pr.failures.size() == 1);
++        CHECK(pr.failures[0].off == C0 + 2 * SL + 1024);
++        CHECK(pr.failures[0].len == 512);
++        CHECK(copy_units(pr) == Ranges{{2 * SL, 1024}, {2 * SL + 1536, 4096 - 1536}});
++    }
++    SECTION("RAID10: the first stripe missing tags its mirror group's columns only, one range per unit") {
++        Layout L = make_layout(BG_RAID10, 4, SL, 4);
++        L.missing[0] = true;
++        auto cs = make_stream(L);
++        PartialRead pr = cs->read_partial(C0, L.length);
++        CHECK(pr.failures.empty());
++        CHECK(equal_logical(L, pr));
++        CHECK(copy_units(pr) == Ranges{{0, SL}, {2 * SL, SL}, {4 * SL, SL}, {6 * SL, SL}});
++        for (const auto &r : pr.recovered)
++            CHECK(r.how == "primary stripe 0 (devid 1) unavailable/unreadable, used mirror copy on stripe 1 (devid 2)");
++    }
++    SECTION("RAID10: both copies of a unit bad at different places: only the sub-block from the mirror") {
++        Layout L = make_layout(BG_RAID10, 4, SL, 4);
++        L.devs[0]->bad.push_back({L.stripe_off[0], 4096});
++        L.devs[1]->bad.push_back({L.stripe_off[1] + 16384, 4096});
++        auto cs = make_stream(L);
++        PartialRead pr = cs->read_partial(C0, L.length);
++        CHECK(pr.failures.empty());
++        CHECK(equal_logical(L, pr));
++        CHECK(copy_units(pr) == Ranges{{0, 4096}});
++    }
++    SECTION("RAID10: the second group's first copy unread in row 1: that column whole") {
++        Layout L = make_layout(BG_RAID10, 4, SL, 4);
++        L.devs[2]->bad.push_back({L.stripe_off[2] + SL + 512, 512});
++        auto cs = make_stream(L);
++        PartialRead pr = cs->read_partial(C0, L.length);
++        CHECK(pr.failures.empty());
++        CHECK(copy_units(pr) == Ranges{{3 * SL, SL}});
++    }
++    SECTION("tags do not depend on the csum switch") {
++        Layout L = make_layout(BG_RAID1, 2);
++        L.devs[0]->bad.push_back({L.stripe_off[0] + SL, 512});
++        auto cs = make_stream(L);
++        for (bool verify : {true, false}) {
++            PartialRead pr = cs->read_partial(C0, L.length, verify);
++            CHECK(pr.failures.empty());
++            CHECK(copy_units(pr) == Ranges{{0, L.length}});
++        }
 +    }
 +}
 +
@@ -18659,10 +18867,10 @@ index 0000000..6af5bda
 +}
 diff --git a/test/raid/test_zfs.cpp b/test/raid/test_zfs.cpp
 new file mode 100644
-index 0000000..7805ca0
+index 0000000..5c66574
 --- /dev/null
 +++ b/test/raid/test_zfs.cpp
-@@ -0,0 +1,1816 @@
+@@ -0,0 +1,2087 @@
 +/* zfs backend unit tests (RAID-Z). Tag [zfs].
 + *
 + * 1. row map / asize vectors and error texts (vectors from the Dissect extension, a cross-check);
@@ -19972,6 +20180,277 @@ index 0000000..7805ca0
 +        CHECK_FALSE(m.has_data);
 +        CHECK(m.checksum_ok == std::optional<bool>(false));
 +        CHECK(m.rejected.back() == "sector-pieced block from the readable copies: fletcher4 does not match the blkptr");
++    }
++}
++
++/* The block-level cases of the Dissect extension's dissect.zfs/tests/test_mirror_copy_tags.py, same
++ * geometry (ashift 12, psize 8 sectors, the block at vdev offset 0x40000), same expected ranges: the bytes
++ * served by a copy other than child 0 (block-relative, adjacent pieces coalesced). The caller labels
++ * them "block checksum verified" when checksum_ok, else "unverified copy". */
++TEST_CASE("zfs: mirror copy_ranges are the bytes a copy other than child 0 served", "[zfs][mirror]") {
++    const int ashift = 12;
++    const uint64_t S = 4096, psize = 8 * S, off = 0x40000;
++    Bytes payload(psize);
++    SplitMix r(91);
++    for (auto &b : payload)
++        b = uint8_t(r.next());
++    auto image = [&](const Bytes &content) {
++        Bytes img(off + psize + S, 0);
++        std::copy(content.begin(), content.end(), img.begin() + long(off));
++        return img;
++    };
++    using Bad = std::vector<std::pair<uint64_t, uint64_t>>;
++    auto child = [&](const Bad &bad, const Bytes *content = nullptr) -> SourcePtr {
++        Bad abs;
++        for (const auto &b : bad)
++            abs.emplace_back(off + b.first, off + b.first + b.second); /* (block offset, length) */
++        return std::make_shared<FlakySource>(image(content ? *content : payload), abs);
++    };
++    const CksumWords ck = fletcher4(payload.data(), payload.size());
++    using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
++    auto both_reads = [&](const Children &ch, const std::optional<CksumWords> &c, int n = 2) {
++        return std::vector<MirrorRead>{mirror_read_block(off, psize, ashift, n, ch, c),
++                                       mirror_read_block_tolerant(off, psize, ashift, n, ch, c)};
++    };
++    SECTION("child 0 missing: the whole block, verified / unverified") {
++        Children ch;
++        ch[1] = child({});
++        for (const MirrorRead &m : both_reads(ch, ck)) {
++            CHECK(m.data == payload);
++            CHECK(m.checksum_ok == std::optional<bool>(true));
++            CHECK(m.copy_ranges == Ranges{{0, psize}});
++        }
++        MirrorRead u = mirror_read_block(off, psize, ashift, 2, ch, std::nullopt);
++        CHECK_FALSE(u.checksum_ok.has_value());
++        CHECK(u.copy_ranges == Ranges{{0, psize}});
++    }
++    SECTION("child 0 unread over a range: child 1 serves the whole block, not pieced") {
++        Children ch;
++        ch[0] = child({{2 * S + 512, 1024}});
++        ch[1] = child({});
++        for (const MirrorRead &m : both_reads(ch, ck)) {
++            CHECK(m.data == payload);
++            CHECK_FALSE(m.pieced);
++            CHECK(m.copy_ranges == Ranges{{0, psize}});
++        }
++    }
++    SECTION("child 0 failing fletcher-4: the verified copy, whole block") {
++        Bytes stale = payload;
++        stale[100] ^= 0x01;
++        Children ch;
++        ch[0] = child({}, &stale);
++        ch[1] = child({});
++        for (const MirrorRead &m : both_reads(ch, ck)) {
++            CHECK(m.data == payload);
++            CHECK(m.checksum_ok == std::optional<bool>(true));
++            CHECK(m.copy_ranges == Ranges{{0, psize}});
++        }
++    }
++    SECTION("first copy present: no range, verifiable or not") {
++        Children ch;
++        ch[0] = child({});
++        ch[1] = child({});
++        for (const auto &c : {std::optional<CksumWords>(ck), std::optional<CksumWords>()})
++            for (const MirrorRead &m : both_reads(ch, c)) {
++                CHECK(m.data == payload);
++                CHECK(m.copy_ranges.empty());
++            }
++        Children only0; /* a missing child after the serving copy changes nothing */
++        only0[0] = child({});
++        for (const MirrorRead &m : both_reads(only0, ck))
++            CHECK(m.copy_ranges.empty());
++    }
++    SECTION("pieced: only the sector child 1 served") {
++        Children ch;
++        ch[0] = child({{1 * S, S}});
++        ch[1] = child({{5 * S + 512, 512}});
++        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 2, ch, ck);
++        CHECK(m.data == payload);
++        CHECK(m.pieced);
++        CHECK(m.failures.empty());
++        CHECK(m.checksum_ok == std::optional<bool>(true));
++        CHECK(m.copy_ranges == Ranges{{S, S}});
++    }
++    SECTION("pieced with a gap: the readable pieces child 1 served around it, unverified") {
++        Children ch;
++        ch[0] = child({{3 * S, S}});
++        ch[1] = child({{3 * S + 1024, 512}});
++        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 2, ch, ck);
++        REQUIRE(m.failures.size() == 1);
++        CHECK(std::get<0>(m.failures[0]) == 3 * S + 1024);
++        CHECK(std::get<1>(m.failures[0]) == 512);
++        CHECK_FALSE(m.checksum_ok.has_value());
++        CHECK(m.copy_ranges == Ranges{{3 * S, 1024}, {3 * S + 1536, S - 1536}});
++        CHECK(std::equal(m.data.begin(), m.data.begin() + long(3 * S + 1024), payload.begin()));
++        CHECK(std::equal(m.data.begin() + long(3 * S + 1536), m.data.end(), payload.begin() + long(3 * S + 1536)));
++    }
++    SECTION("pieced without child 0: every piece, coalesced across children 1 and 2") {
++        Children ch;
++        ch[1] = child({{0, S}});
++        ch[2] = child({{4 * S, S}});
++        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 3, ch, ck);
++        CHECK(m.data == payload);
++        CHECK(m.pieced);
++        CHECK(m.copy_ranges == Ranges{{0, psize}});
++    }
++    SECTION("a refused pieced block and an unreadable block have no range") {
++        Bytes wrong = payload;
++        wrong[6 * S] ^= 1;
++        Children ch;
++        ch[0] = child({{0, S}, {6 * S, S}});
++        ch[1] = child({{1 * S, S}}, &wrong);
++        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 2, ch, ck);
++        CHECK_FALSE(m.has_data);
++        CHECK(m.copy_ranges.empty());
++        MirrorRead none = mirror_read_block(off, psize, ashift, 2, Children{}, ck);
++        CHECK_FALSE(none.has_data);
++        CHECK(none.copy_ranges.empty());
++    }
++}
++
++namespace {
++
++/* zfs_mirror_read_file over a two-child mirror (GPT member images, optional ddrescue mapfiles, a zdb
++ * listing with vdev_type "mirror"). present: the children the listing names (an absent child is
++ * missing); bad0: unreadable ranges of child 0's vdev area; with_cksum: the listing carries the
++ * fletcher-4 words. (A copy that reads whole but is wrong would fail the checksum calibration of the
++ * whole file; that rejection is covered at the read_block level above.) */
++FileResult mirror_file(const std::string &tag, const std::set<int> &present, const std::vector<std::pair<uint64_t, uint64_t>> &bad0,
++                       bool with_cksum, Bytes &truth, const std::vector<std::pair<uint64_t, uint64_t>> &bad1 = {}) {
++    const uint64_t psize = 16384, vdev_bytes = 1024 * 1024, part_bytes = 8 * 1024 * 1024;
++    const uint64_t part_off = 2048 * 512, base = part_off + 4 * 1024 * 1024;
++    const int nblocks = 4;
++    Bytes vdev(vdev_bytes);
++    SplitMix g(5150);
++    for (auto &x : vdev)
++        x = uint8_t(g.next());
++    const uint64_t dva0 = 64 * 1024;
++    truth.assign(vdev.begin() + long(dva0), vdev.begin() + long(dva0 + nblocks * psize));
++    const std::string dir = tmpdir();
++    std::vector<std::string> images, mapfiles;
++    std::map<int, size_t> image_of;
++    for (int d : present) {
++        image_of[d] = images.size();
++        images.push_back(dir + "/zfs_mirror_" + tag + "_child" + std::to_string(d) + ".raw");
++        write_member(images.back(), vdev, part_bytes);
++        const auto &bad = d == 0 ? bad0 : bad1;
++        if (d <= 1 && !bad.empty()) {
++            std::vector<std::pair<uint64_t, uint64_t>> abs;
++            for (const auto &b : bad)
++                abs.emplace_back(base + b.first, base + b.second);
++            mapfiles.push_back(dir + "/zfs_mirror_" + tag + "_child" + std::to_string(d) + ".map");
++            write_mapfile(mapfiles.back(), part_off + part_bytes, abs);
++        } else {
++            mapfiles.push_back("-");
++        }
++    }
++    std::ostringstream js;
++    js << "{\"ashift\": 12, \"ndisks\": 2, \"nparity\": 0, \"children\": [";
++    bool first = true;
++    for (int d : present) {
++        js << (first ? "" : ", ") << "{\"devidx\": " << d << ", \"guid\": \"1\", \"image_index\": " << image_of[d]
++           << ", \"partition_offset\": 1048576}";
++        first = false;
++    }
++    js << "], \"vdev_type\": \"mirror\", \"file_size\": " << truth.size() << ", \"blocks\": [";
++    for (int i = 0; i < nblocks; i++) {
++        js << (i ? ", " : "") << "{\"file_off\": " << uint64_t(i) * psize << ", \"vdev\": 0, \"dva_offset\": "
++           << dva0 + uint64_t(i) * psize << ", \"asize\": " << psize << ", \"lsize\": " << psize
++           << ", \"psize\": " << psize << ", \"cksum\": ";
++        if (with_cksum) {
++            const CksumWords w = fletcher4(truth.data() + uint64_t(i) * psize, psize);
++            js << "[" << w[0] << ", " << w[1] << ", " << w[2] << ", " << w[3] << "]";
++        } else {
++            js << "null";
++        }
++        js << ", \"blkid\": " << i << "}";
++    }
++    js << "]}";
++    const std::string zb = dir + "/zfs_mirror_" + tag + "_blocks.json";
++    std::ofstream(zb) << js.str();
++    Request req;
++    req.format = "zfs";
++    req.images = images;
++    req.mapfiles = mapfiles;
++    req.zfs_blocks = zb;
++    FileResult r = zfs_read_file(req);
++    for (const auto &p : images)
++        std::remove(p.c_str());
++    for (const auto &p : mapfiles)
++        if (p != "-")
++            std::remove(p.c_str());
++    std::remove(zb.c_str());
++    return r;
++}
++
++} // namespace
++
++TEST_CASE("zfs: mirror file mode tags bytes served by a later copy, never the first copy's", "[zfs][mirror]") {
++    const uint64_t psize = 16384, dva0 = 64 * 1024;
++    Bytes truth;
++    SECTION("child 0 missing, fletcher-4 listed: every block block-checksum verified") {
++        FileResult r = mirror_file("m_ck", {1}, {}, true, truth);
++        CHECK(r.pr.failures.empty());
++        CHECK(r.pr.data == truth);
++        REQUIRE(r.pr.recovered.size() == 4);
++        for (size_t i = 0; i < 4; i++) {
++            CHECK(r.pr.recovered[i].off == i * psize);
++            CHECK(r.pr.recovered[i].len == psize);
++            CHECK(r.pr.recovered[i].verdict == Verdict::BlockChecksumVerified);
++            CHECK(r.pr.recovered[i].how == "mirror: served by a later copy");
++        }
++        CHECK(r.stats.at("zfs_cksum_calibration").at("verdict").as_string() == "fletcher4");
++        CHECK(r.stats.at("recovered_bytes").as_uint() == 4 * psize);
++    }
++    SECTION("child 0 missing, no checksum: unverified copy") {
++        FileResult r = mirror_file("m_nock", {1}, {}, false, truth);
++        CHECK(r.pr.failures.empty());
++        CHECK(r.pr.data == truth);
++        REQUIRE(r.pr.recovered.size() == 4);
++        for (const auto &x : r.pr.recovered)
++            CHECK(x.verdict == Verdict::UnverifiedCopy);
++    }
++    SECTION("child 0 rejected (its read failed): that block only, by the later copy") {
++        FileResult r = mirror_file("rej", {0, 1}, {{dva0 + psize + 4096, dva0 + psize + 8192}}, true, truth);
++        CHECK(r.pr.failures.empty());
++        CHECK(r.pr.data == truth);
++        REQUIRE(r.pr.recovered.size() == 1);
++        CHECK(r.pr.recovered[0].off == psize);
++        CHECK(r.pr.recovered[0].len == psize);
++        CHECK(r.pr.recovered[0].verdict == Verdict::BlockChecksumVerified);
++        CHECK(r.pr.recovered[0].how == "mirror: served by a later copy");
++    }
++    SECTION("pieced blocks: only the pieces child 1 served, also around a hole") {
++        /* block 1: child 0 unreadable in its sector 1, child 1 in its sector 3 -> pieced, verified;
++         * block 2: child 0 unreadable in sector 0, child 1 over 512 bytes of it -> a hole, unverified */
++        FileResult r = mirror_file("pieced", {0, 1}, {{dva0 + psize + 4096, dva0 + psize + 8192}, {dva0 + 2 * psize, dva0 + 2 * psize + 4096}},
++                                   true, truth, {{dva0 + psize + 12288, dva0 + psize + 16384}, {dva0 + 2 * psize + 1024, dva0 + 2 * psize + 1536}});
++        REQUIRE(r.pr.failures.size() == 1);
++        CHECK(r.pr.failures[0].off == 2 * psize + 1024);
++        CHECK(r.pr.failures[0].len == 512);
++        Bytes want = truth;
++        std::fill(want.begin() + long(2 * psize + 1024), want.begin() + long(2 * psize + 1536), 0);
++        CHECK(r.pr.data == want);
++        REQUIRE(r.pr.recovered.size() == 3);
++        CHECK(r.pr.recovered[0].off == psize + 4096);
++        CHECK(r.pr.recovered[0].len == 4096);
++        CHECK(r.pr.recovered[0].verdict == Verdict::BlockChecksumVerified);
++        CHECK(r.pr.recovered[0].how == "mirror: pieced per sector from the readable copies");
++        CHECK(r.pr.recovered[1].off == 2 * psize);
++        CHECK(r.pr.recovered[1].len == 1024);
++        CHECK(r.pr.recovered[2].off == 2 * psize + 1536);
++        CHECK(r.pr.recovered[2].len == 4096 - 1536);
++        for (size_t i = 1; i < 3; i++)
++            CHECK(r.pr.recovered[i].verdict == Verdict::UnverifiedCopy);
++        CHECK(r.stats.at("recovered_bytes").as_uint() == 4096 + 4096 - 512);
++    }
++    SECTION("first copy present and readable (child 1 missing or present): no tag") {
++        for (const std::set<int> &present : {std::set<int>{0, 1}, std::set<int>{0}}) {
++            FileResult r = mirror_file("first" + std::to_string(present.size()), present, {}, true, truth);
++            CHECK(r.pr.failures.empty());
++            CHECK(r.pr.data == truth);
++            CHECK(r.pr.recovered.empty());
++        }
 +    }
 +}
 +
@@ -35047,10 +35526,10 @@ index 0000000..104443f
 +#endif
 diff --git a/tsk/raid/btrfs_raid.cpp b/tsk/raid/btrfs_raid.cpp
 new file mode 100644
-index 0000000..49becf8
+index 0000000..594f2f5
 --- /dev/null
 +++ b/tsk/raid/btrfs_raid.cpp
-@@ -0,0 +1,2301 @@
+@@ -0,0 +1,2348 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -35352,13 +35831,17 @@ index 0000000..49becf8
 + * (itself throwing when too few peers survive); RAID0/SINGLE throw. RAID10 never reaches this
 + * function: it is read per mirror group (read_mirrored / mirror_unit). */
 +std::vector<uint8_t> read_stripe_beyond_tolerance(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx,
-+                                                  uint64_t stripe_offset, size_t length) {
++                                                  uint64_t stripe_offset, size_t length, int *served = nullptr) {
 +    const int idx = (int)(stripe_idx % c.num_stripes);
 +    const Stripe &missing = c.stripes[idx];
 +    if (c.type & BG_RAID56_MASK) return reconstruct_raid56(c, stripe_num, idx, stripe_offset, length);
 +    if (c.type & (BG_RAID1_MASK | BG_DUP)) {
-+        for (const Stripe &copy : c.stripes)
-+            if (copy.dev) return copy.dev->read(copy.offset + stripe_offset + stripe_num * c.stripe_length, length);
++        for (size_t k = 0; k < c.stripes.size(); k++) {
++            const Stripe &copy = c.stripes[k];
++            if (!copy.dev) continue;
++            if (served) *served = (int)k;
++            return copy.dev->read(copy.offset + stripe_offset + stripe_num * c.stripe_length, length);
++        }
 +        throw Error("No surviving copy for chunk " + hex(c.offset) + " (" + profile_repr(c.type) + "): all " +
 +                    std::to_string(c.num_stripes) + " stripes missing");
 +    }
@@ -35581,10 +36064,11 @@ index 0000000..49becf8
 +
 +/* For a non-RAID5/6 chunk, read_partial never throws for a media error and never accepts a
 + * short read as data. It tries the chunk's copies in stripe order (skipping missing devices),
-+ * and on a failed or short read of a PRESENT copy falls back to the next copy; the copies of a
-+ * mirror are interchangeable, so this is a mirror read, not a reconstruction, and is not
-+ * recorded as a Rebuilt (a DUP/mirror chunk falling back to its other copy is a normal, cheap
-+ * mirror read). When no copy reads, the span is split like a RAID5/6
++ * and on a failed or short read of a PRESENT copy falls back to the next copy. Bytes served by a
++ * copy other than the first of copy_order (its device missing or its read failed) are recorded
++ * as a Rebuilt with Verdict::UnverifiedCopy, as the md RAID1/RAID10 reader does: nothing checked
++ * the served copy (the csum pass of read_partial covers parity rebuilds only); the bytes are the
++ * same either way. When no copy reads, the span is split like a RAID5/6
 + * span and only the unreadable sub-blocks become Gaps. */
 +std::vector<int> copy_order(const Chunk &c, uint64_t stripe_idx) {
 +    std::vector<int> order;
@@ -35601,9 +36085,11 @@ index 0000000..49becf8
 +    return order;
 +}
 +
++/* served: the stripe index whose copy was returned; first: the first stripe of copy_order */
 +std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset,
-+                                 size_t length) {
++                                 size_t length, int &served, int &first_copy) {
 +    const bool raid10 = (c.type & BG_RAID10) != 0;
++    first_copy = copy_order(c, stripe_idx).front();
 +    if (c.beyond_tolerance && !raid10 && !c.stripes[stripe_idx % c.num_stripes].dev)
 +        /* beyond-tolerance semantics for a missing target in a beyond-tolerance chunk: only a genuine
 +         * surviving copy (RAID1/RAID1C3/RAID1C4/DUP, chunk order -- the same order copy_order gives them), else
@@ -35611,7 +36097,7 @@ index 0000000..49becf8
 +         * RAID10 is not refused here when its mirror partner is present: it is read per mirror group
 +         * below, whatever the chunk's count of missing devices, and fails only when every copy of
 +         * the group is absent (or unreadable). */
-+        return read_stripe_beyond_tolerance(c, stripe_num, stripe_idx, stripe_offset, length);
++        return read_stripe_beyond_tolerance(c, stripe_num, stripe_idx, stripe_offset, length, &served);
 +    std::vector<int> order = copy_order(c, stripe_idx);
 +    std::string first, reasons;
 +    for (int p : order) {
@@ -35626,6 +36112,7 @@ index 0000000..49becf8
 +        try {
 +            std::vector<uint8_t> d = s.dev->read(s.offset + stripe_offset + stripe_num * c.stripe_length, length);
 +            if (d.size() != length) throw OsError(short_read_msg(p, length, d.size()));
++            served = p;
 +            return d;
 +        } catch (const OsError &e) {
 +            if (first.empty()) first = e.what();
@@ -35658,10 +36145,15 @@ index 0000000..49becf8
 +    uint64_t base;
 +    std::vector<Gap> &failures;
 +    std::vector<Rebuilt> &recovered;
++    /* mirror-copy ranges (Verdict::UnverifiedCopy), kept apart from the parity rebuilds: the csum pass
++     * (verify_rebuilt) would zero a mismatching sector, and a copy read changes no byte */
++    std::vector<Rebuilt> &copies;
 +};
 +
 +void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
 +                       uint64_t pos, int level);
++void split_unit(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
++                uint64_t pos, int level);
 +
 +void split_span(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
 +                uint64_t pos, int level) {
@@ -35684,6 +36176,7 @@ index 0000000..49becf8
 +
 +    std::vector<uint8_t> data;
 +    std::optional<std::string> detail;
++    int served = -1, first_copy = -1;
 +    try {
 +        if (raid56 && c.stripes[phys].dev) {
 +            std::string first;
@@ -35698,7 +36191,7 @@ index 0000000..49becf8
 +            }
 +            if (failed) {
 +                if (can_split) {
-+                    split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
++                    split_unit(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
 +                    return;
 +                }
 +                auto r = rebuild_unit(c, stripe_num, phys, stripe_offset, length, &first);
@@ -35710,13 +36203,13 @@ index 0000000..49becf8
 +            data = std::move(r.first);
 +            detail = std::move(r.second);
 +        } else {
-+            data = mirror_unit(c, stripe_num, stripe_idx, stripe_offset, length);
++            data = mirror_unit(c, stripe_num, stripe_idx, stripe_offset, length, served, first_copy);
 +        }
 +    } catch (const std::exception &e) {
 +        /* Error or OsError: split, or record at the finest size */
 +        if (!dynamic_cast<const Error *>(&e) && !dynamic_cast<const OsError *>(&e)) throw;
 +        if (can_split) {
-+            split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
++            split_unit(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
 +            return;
 +        }
 +        add_failure(x.failures, pos, length, e.what());
@@ -35725,6 +36218,33 @@ index 0000000..49becf8
 +    std::memcpy(x.buf.data() + (pos - x.base), data.data(), length);
 +    /* a parity rebuild: nothing has checked it yet (verify_rebuilt upgrades it when the csum tree can) */
 +    if (detail) x.recovered.push_back(Rebuilt{pos, length, Verdict::UnverifiableRebuild, *detail});
++    /* a later mirror copy served the unit (the first copy's device missing or its read failed) */
++    if (served >= 0 && first_copy >= 0 && served != first_copy) {
++        const Stripe &f = c.stripes[first_copy], &s = c.stripes[served];
++        x.copies.push_back(Rebuilt{pos, length, Verdict::UnverifiedCopy,
++                                   "primary stripe " + std::to_string(first_copy) + " (devid " + std::to_string(f.devid) +
++                                       ") unavailable/unreadable, used mirror copy on stripe " + std::to_string(served) +
++                                       " (devid " + std::to_string(s.devid) + ")"});
++    }
++}
++
++/* split_span for one read unit; at level 0 the unit's mirror-copy ranges then coalesce among themselves
++ * (adjacent ones, the first one's detail kept), never into a neighbouring unit's entry */
++void split_unit(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
++                uint64_t pos, int level) {
++    const size_t first = x.copies.size();
++    split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
++    if (level != 0) return;
++    std::vector<Rebuilt> merged;
++    for (size_t i = first; i < x.copies.size(); i++) {
++        Rebuilt &r = x.copies[i];
++        if (!merged.empty() && merged.back().off + merged.back().len == r.off)
++            merged.back().len += r.len;
++        else
++            merged.push_back(std::move(r));
++    }
++    x.copies.resize(first);
++    x.copies.insert(x.copies.end(), merged.begin(), merged.end());
 +}
 +
 +} // namespace
@@ -35735,6 +36255,7 @@ index 0000000..49becf8
 +    out.data.assign(length, 0);
 +    std::vector<Gap> &failures = out.failures;
 +    std::vector<Rebuilt> &recovered = out.recovered;
++    std::vector<Rebuilt> copies;
 +
 +    uint64_t pos = offset;
 +    uint64_t remaining = length;
@@ -35765,7 +36286,7 @@ index 0000000..49becf8
 +            }
 +            uint64_t chunk_offset = pos - chunk.offset;
 +            int64_t chunk_remaining = (int64_t)chunk.length - (int64_t)chunk_offset;
-+            SpanCtx x{chunk, out.data, offset, failures, recovered};
++            SpanCtx x{chunk, out.data, offset, failures, recovered, copies};
 +            while (remaining > 0 && chunk_remaining > 0) {
 +                ReadInfo ri = get_stripe_read_info(chunk, chunk_offset);
 +                uint64_t stripe_read = std::min(ri.stripe_remaining, remaining);
@@ -35785,6 +36306,11 @@ index 0000000..49becf8
 +        std::vector<Gap> merged;
 +        for (const Gap &f : failures) add_failure(merged, f.off, f.len, f.reason);
 +        failures = std::move(merged);
++    }
++    if (!copies.empty()) {
++        recovered.insert(recovered.end(), copies.begin(), copies.end());
++        std::stable_sort(recovered.begin(), recovered.end(),
++                         [](const Rebuilt &a, const Rebuilt &b) { return a.off < b.off; });
 +    }
 +    return out;
 +}
@@ -50040,10 +50566,10 @@ index 0000000..9243a60
 +#endif
 diff --git a/tsk/raid/raidz.cpp b/tsk/raid/raidz.cpp
 new file mode 100644
-index 0000000..2656249
+index 0000000..5e3518a
 --- /dev/null
 +++ b/tsk/raid/raidz.cpp
-@@ -0,0 +1,3842 @@
+@@ -0,0 +1,3860 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -52134,7 +52660,7 @@ index 0000000..2656249
 +    for (int child = 0; child < nchildren; child++) {
 +        auto it = children.find(child);
 +        if (it == children.end() || !it->second)
-+            continue; /* out.missing */
++            continue; /* missing: a later copy serves, if any */
 +        const std::string at = "dva0 child " + std::to_string(child) + " (0x" + hex_lower(dva_off) + ")";
 +        std::vector<uint8_t> raw;
 +        std::string err;
@@ -52148,16 +52674,12 @@ index 0000000..2656249
 +        }
 +        raw.resize(size_t(psize));
 +        readable_seen = true;
-+        if (!ck) {
++        if (!ck || (psize % 4 == 0 && raidz::fletcher4(raw.data(), raw.size()) == *ck)) {
 +            out.has_data = true;
 +            out.data = std::move(raw);
-+            out.checksum_ok = std::nullopt;
-+            return out;
-+        }
-+        if (psize % 4 == 0 && raidz::fletcher4(raw.data(), raw.size()) == *ck) {
-+            out.has_data = true;
-+            out.data = std::move(raw);
-+            out.checksum_ok = true;
++            out.checksum_ok = ck ? std::optional<bool>(true) : std::nullopt;
++            if (child != 0) /* not the first copy: the whole block came from another one */
++                out.copy_ranges = {{0, psize}};
 +            return out;
 +        }
 +        out.rejected.push_back(at + ": fletcher4 does not match the blkptr");
@@ -52167,14 +52689,16 @@ index 0000000..2656249
 +    return out;
 +}
 +
-+/* mirror_read_piece: bytes [off, off + n) from the first candidate that reads them */
++/* mirror_read_piece: bytes [off, off + n) from the first candidate that reads them (served: that child) */
 +bool mirror_read_piece(const raidz::Children &children, const std::vector<int> &cands, uint64_t dva_off, uint64_t off,
-+                       uint64_t n, std::vector<uint8_t> &got, std::vector<std::string> &errors) {
++                       uint64_t n, std::vector<uint8_t> &got, std::vector<std::string> &errors, int &served) {
 +    for (int c : cands) {
 +        std::string err;
 +        bool sh = false;
-+        if (mirror_read_exact(children.at(c), dva_off + off, n, got, err, sh))
++        if (mirror_read_exact(children.at(c), dva_off + off, n, got, err, sh)) {
++            served = c;
 +            return true;
++        }
 +        errors.push_back("dva0 child " + std::to_string(c) + ": " + err);
 +    }
 +    return false;
@@ -52221,12 +52745,24 @@ index 0000000..2656249
 +        else
 +            holes.emplace_back(po, pn, why);
 +    };
++    /* pieces served by a copy other than the first one (child 0), adjacent ones coalesced */
++    std::vector<std::pair<uint64_t, uint64_t>> served;
++    auto took = [&](uint64_t po, uint64_t pn, int child) {
++        if (child == 0)
++            return;
++        if (!served.empty() && served.back().first + served.back().second == po)
++            served.back().second += pn;
++        else
++            served.emplace_back(po, pn);
++    };
 +    for (uint64_t off = 0; off < size; off += sector) {
 +        const uint64_t n = std::min(sector, size - off);
 +        std::vector<std::string> errors;
 +        std::vector<uint8_t> got;
-+        if (mirror_read_piece(children, cands, dva_off, off, n, got, errors)) {
++        int from = -1;
++        if (mirror_read_piece(children, cands, dva_off, off, n, got, errors, from)) {
 +            std::copy(got.begin(), got.end(), buf.begin() + long(off));
++            took(off, n, from);
 +            continue;
 +        }
 +        if (!refine) {
@@ -52237,9 +52773,10 @@ index 0000000..2656249
 +            const uint64_t pn = std::min(min_sector, off + n - po);
 +            std::vector<std::string> perr;
 +            std::vector<uint8_t> pg;
-+            if (mirror_read_piece(children, cands, dva_off, po, pn, pg, perr))
++            if (mirror_read_piece(children, cands, dva_off, po, pn, pg, perr, from)) {
 +                std::copy(pg.begin(), pg.end(), buf.begin() + long(po));
-+            else
++                took(po, pn, from);
++            } else
 +                hole(po, pn, "no copy readable (" + std::to_string(min_sector) + "-byte pieces): " + join_semi(perr));
 +        }
 +    }
@@ -52250,24 +52787,24 @@ index 0000000..2656249
 +    for (const auto &h : holes)
 +        if (std::get<0>(h) < psize)
 +            clipped.emplace_back(std::get<0>(h), std::min(std::get<1>(h), psize - std::get<0>(h)), std::get<2>(h));
++    std::vector<std::pair<uint64_t, uint64_t>> served_clipped;
++    for (const auto &s : served)
++        if (s.first < psize)
++            served_clipped.emplace_back(s.first, std::min(s.second, psize - s.first));
 +    buf.resize(size_t(psize));
 +    if (!clipped.empty()) {
 +        out.has_data = true;
 +        out.data = std::move(buf);
 +        out.checksum_ok = std::nullopt;
 +        out.failures = std::move(clipped);
++        out.copy_ranges = std::move(served_clipped);
 +        return out;
 +    }
-+    if (!ck) {
++    if (!ck || (psize % 4 == 0 && raidz::fletcher4(buf.data(), buf.size()) == *ck)) {
 +        out.has_data = true;
 +        out.data = std::move(buf);
-+        out.checksum_ok = std::nullopt;
-+        return out;
-+    }
-+    if (psize % 4 == 0 && raidz::fletcher4(buf.data(), buf.size()) == *ck) {
-+        out.has_data = true;
-+        out.data = std::move(buf);
-+        out.checksum_ok = true;
++        out.checksum_ok = ck ? std::optional<bool>(true) : std::nullopt;
++        out.copy_ranges = std::move(served_clipped);
 +        return out;
 +    }
 +    out.rejected.push_back("sector-pieced block from the readable copies: fletcher4 does not match the blkptr");
@@ -52381,12 +52918,19 @@ index 0000000..2656249
 +        }
 +        if (!res.failures.empty())
 +            c_part++;
-+        if (res.has_data && res.failures.empty() && (res.pieced || !res.rejected.empty())) {
-+            /* served by a later copy, or pieced from several */
++        /* the bytes a copy other than child 0 served (child 0 missing, unreadable there, or refused by
++         * its checksum), also around the holes of a partial pieced block; first-copy bytes get no tag */
++        for (const auto &cr : res.copy_ranges) {
++            if (!res.has_data)
++                break;
++            const uint64_t s = cr.first, e = std::min<uint64_t>(cr.first + cr.second, n);
++            if (e <= s)
++                continue;
 +            n_recovered_ranges++;
-+            recovered_bytes += n;
-+            r.pr.recovered.push_back(Rebuilt{fo, n, res.checksum_ok && *res.checksum_ok ? Verdict::BlockChecksumVerified
-+                                                                                         : Verdict::UnverifiedCopy,
++            recovered_bytes += e - s;
++            r.pr.recovered.push_back(Rebuilt{fo + s, e - s,
++                                             res.checksum_ok && *res.checksum_ok ? Verdict::BlockChecksumVerified
++                                                                                 : Verdict::UnverifiedCopy,
 +                                             res.pieced ? "mirror: pieced per sector from the readable copies"
 +                                                        : "mirror: served by a later copy"});
 +        }
@@ -53888,10 +54432,10 @@ index 0000000..2656249
 +
 diff --git a/tsk/raid/raidz.hpp b/tsk/raid/raidz.hpp
 new file mode 100644
-index 0000000..b38ab94
+index 0000000..4830d1d
 --- /dev/null
 +++ b/tsk/raid/raidz.hpp
-@@ -0,0 +1,373 @@
+@@ -0,0 +1,377 @@
 +/*
 + * The Sleuth Kit - RAID reader contract (tsk/raid)
 + *
@@ -54119,6 +54663,10 @@ index 0000000..b38ab94
 +    std::vector<std::string> rejected;
 +    std::vector<std::tuple<uint64_t, uint64_t, std::string>> failures;
 +    bool pieced = false;
++    /* block-relative (offset, length) of the bytes of data served by a copy other than the first one
++     * (child 0), for whatever reason child 0 did not serve them (missing, read failed, checksum
++     * mismatch); adjacent pieces coalesced, clipped to psize. Empty when child 0 served everything. */
++    std::vector<std::pair<uint64_t, uint64_t>> copy_ranges;
 +};
 +MirrorRead mirror_read_block(uint64_t dva_off, uint64_t psize, int ashift, int nchildren, const Children &children,
 +                             const std::optional<CksumWords> &ck);

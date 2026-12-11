@@ -2088,7 +2088,7 @@ MirrorRead mirror_read_block(uint64_t dva_off, uint64_t psize, int ashift, int n
     for (int child = 0; child < nchildren; child++) {
         auto it = children.find(child);
         if (it == children.end() || !it->second)
-            continue; /* out.missing */
+            continue; /* missing: a later copy serves, if any */
         const std::string at = "dva0 child " + std::to_string(child) + " (0x" + hex_lower(dva_off) + ")";
         std::vector<uint8_t> raw;
         std::string err;
@@ -2102,16 +2102,12 @@ MirrorRead mirror_read_block(uint64_t dva_off, uint64_t psize, int ashift, int n
         }
         raw.resize(size_t(psize));
         readable_seen = true;
-        if (!ck) {
+        if (!ck || (psize % 4 == 0 && raidz::fletcher4(raw.data(), raw.size()) == *ck)) {
             out.has_data = true;
             out.data = std::move(raw);
-            out.checksum_ok = std::nullopt;
-            return out;
-        }
-        if (psize % 4 == 0 && raidz::fletcher4(raw.data(), raw.size()) == *ck) {
-            out.has_data = true;
-            out.data = std::move(raw);
-            out.checksum_ok = true;
+            out.checksum_ok = ck ? std::optional<bool>(true) : std::nullopt;
+            if (child != 0) /* not the first copy: the whole block came from another one */
+                out.copy_ranges = {{0, psize}};
             return out;
         }
         out.rejected.push_back(at + ": fletcher4 does not match the blkptr");
@@ -2121,14 +2117,16 @@ MirrorRead mirror_read_block(uint64_t dva_off, uint64_t psize, int ashift, int n
     return out;
 }
 
-/* mirror_read_piece: bytes [off, off + n) from the first candidate that reads them */
+/* mirror_read_piece: bytes [off, off + n) from the first candidate that reads them (served: that child) */
 bool mirror_read_piece(const raidz::Children &children, const std::vector<int> &cands, uint64_t dva_off, uint64_t off,
-                       uint64_t n, std::vector<uint8_t> &got, std::vector<std::string> &errors) {
+                       uint64_t n, std::vector<uint8_t> &got, std::vector<std::string> &errors, int &served) {
     for (int c : cands) {
         std::string err;
         bool sh = false;
-        if (mirror_read_exact(children.at(c), dva_off + off, n, got, err, sh))
+        if (mirror_read_exact(children.at(c), dva_off + off, n, got, err, sh)) {
+            served = c;
             return true;
+        }
         errors.push_back("dva0 child " + std::to_string(c) + ": " + err);
     }
     return false;
@@ -2175,12 +2173,24 @@ MirrorRead mirror_read_block_tolerant(uint64_t dva_off, uint64_t psize, int ashi
         else
             holes.emplace_back(po, pn, why);
     };
+    /* pieces served by a copy other than the first one (child 0), adjacent ones coalesced */
+    std::vector<std::pair<uint64_t, uint64_t>> served;
+    auto took = [&](uint64_t po, uint64_t pn, int child) {
+        if (child == 0)
+            return;
+        if (!served.empty() && served.back().first + served.back().second == po)
+            served.back().second += pn;
+        else
+            served.emplace_back(po, pn);
+    };
     for (uint64_t off = 0; off < size; off += sector) {
         const uint64_t n = std::min(sector, size - off);
         std::vector<std::string> errors;
         std::vector<uint8_t> got;
-        if (mirror_read_piece(children, cands, dva_off, off, n, got, errors)) {
+        int from = -1;
+        if (mirror_read_piece(children, cands, dva_off, off, n, got, errors, from)) {
             std::copy(got.begin(), got.end(), buf.begin() + long(off));
+            took(off, n, from);
             continue;
         }
         if (!refine) {
@@ -2191,9 +2201,10 @@ MirrorRead mirror_read_block_tolerant(uint64_t dva_off, uint64_t psize, int ashi
             const uint64_t pn = std::min(min_sector, off + n - po);
             std::vector<std::string> perr;
             std::vector<uint8_t> pg;
-            if (mirror_read_piece(children, cands, dva_off, po, pn, pg, perr))
+            if (mirror_read_piece(children, cands, dva_off, po, pn, pg, perr, from)) {
                 std::copy(pg.begin(), pg.end(), buf.begin() + long(po));
-            else
+                took(po, pn, from);
+            } else
                 hole(po, pn, "no copy readable (" + std::to_string(min_sector) + "-byte pieces): " + join_semi(perr));
         }
     }
@@ -2204,24 +2215,24 @@ MirrorRead mirror_read_block_tolerant(uint64_t dva_off, uint64_t psize, int ashi
     for (const auto &h : holes)
         if (std::get<0>(h) < psize)
             clipped.emplace_back(std::get<0>(h), std::min(std::get<1>(h), psize - std::get<0>(h)), std::get<2>(h));
+    std::vector<std::pair<uint64_t, uint64_t>> served_clipped;
+    for (const auto &s : served)
+        if (s.first < psize)
+            served_clipped.emplace_back(s.first, std::min(s.second, psize - s.first));
     buf.resize(size_t(psize));
     if (!clipped.empty()) {
         out.has_data = true;
         out.data = std::move(buf);
         out.checksum_ok = std::nullopt;
         out.failures = std::move(clipped);
+        out.copy_ranges = std::move(served_clipped);
         return out;
     }
-    if (!ck) {
+    if (!ck || (psize % 4 == 0 && raidz::fletcher4(buf.data(), buf.size()) == *ck)) {
         out.has_data = true;
         out.data = std::move(buf);
-        out.checksum_ok = std::nullopt;
-        return out;
-    }
-    if (psize % 4 == 0 && raidz::fletcher4(buf.data(), buf.size()) == *ck) {
-        out.has_data = true;
-        out.data = std::move(buf);
-        out.checksum_ok = true;
+        out.checksum_ok = ck ? std::optional<bool>(true) : std::nullopt;
+        out.copy_ranges = std::move(served_clipped);
         return out;
     }
     out.rejected.push_back("sector-pieced block from the readable copies: fletcher4 does not match the blkptr");
@@ -2335,12 +2346,19 @@ FileResult zfs_mirror_read_file(const Request &req, const Json &zb) {
         }
         if (!res.failures.empty())
             c_part++;
-        if (res.has_data && res.failures.empty() && (res.pieced || !res.rejected.empty())) {
-            /* served by a later copy, or pieced from several */
+        /* the bytes a copy other than child 0 served (child 0 missing, unreadable there, or refused by
+         * its checksum), also around the holes of a partial pieced block; first-copy bytes get no tag */
+        for (const auto &cr : res.copy_ranges) {
+            if (!res.has_data)
+                break;
+            const uint64_t s = cr.first, e = std::min<uint64_t>(cr.first + cr.second, n);
+            if (e <= s)
+                continue;
             n_recovered_ranges++;
-            recovered_bytes += n;
-            r.pr.recovered.push_back(Rebuilt{fo, n, res.checksum_ok && *res.checksum_ok ? Verdict::BlockChecksumVerified
-                                                                                         : Verdict::UnverifiedCopy,
+            recovered_bytes += e - s;
+            r.pr.recovered.push_back(Rebuilt{fo + s, e - s,
+                                             res.checksum_ok && *res.checksum_ok ? Verdict::BlockChecksumVerified
+                                                                                 : Verdict::UnverifiedCopy,
                                              res.pieced ? "mirror: pieced per sector from the readable copies"
                                                         : "mirror: served by a later copy"});
         }

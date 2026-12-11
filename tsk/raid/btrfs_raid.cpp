@@ -299,13 +299,17 @@ std::string profile_repr(uint64_t type) {
  * (itself throwing when too few peers survive); RAID0/SINGLE throw. RAID10 never reaches this
  * function: it is read per mirror group (read_mirrored / mirror_unit). */
 std::vector<uint8_t> read_stripe_beyond_tolerance(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx,
-                                                  uint64_t stripe_offset, size_t length) {
+                                                  uint64_t stripe_offset, size_t length, int *served = nullptr) {
     const int idx = (int)(stripe_idx % c.num_stripes);
     const Stripe &missing = c.stripes[idx];
     if (c.type & BG_RAID56_MASK) return reconstruct_raid56(c, stripe_num, idx, stripe_offset, length);
     if (c.type & (BG_RAID1_MASK | BG_DUP)) {
-        for (const Stripe &copy : c.stripes)
-            if (copy.dev) return copy.dev->read(copy.offset + stripe_offset + stripe_num * c.stripe_length, length);
+        for (size_t k = 0; k < c.stripes.size(); k++) {
+            const Stripe &copy = c.stripes[k];
+            if (!copy.dev) continue;
+            if (served) *served = (int)k;
+            return copy.dev->read(copy.offset + stripe_offset + stripe_num * c.stripe_length, length);
+        }
         throw Error("No surviving copy for chunk " + hex(c.offset) + " (" + profile_repr(c.type) + "): all " +
                     std::to_string(c.num_stripes) + " stripes missing");
     }
@@ -528,10 +532,11 @@ std::pair<std::vector<uint8_t>, std::optional<std::string>> read_unit_raid56(con
 
 /* For a non-RAID5/6 chunk, read_partial never throws for a media error and never accepts a
  * short read as data. It tries the chunk's copies in stripe order (skipping missing devices),
- * and on a failed or short read of a PRESENT copy falls back to the next copy; the copies of a
- * mirror are interchangeable, so this is a mirror read, not a reconstruction, and is not
- * recorded as a Rebuilt (a DUP/mirror chunk falling back to its other copy is a normal, cheap
- * mirror read). When no copy reads, the span is split like a RAID5/6
+ * and on a failed or short read of a PRESENT copy falls back to the next copy. Bytes served by a
+ * copy other than the first of copy_order (its device missing or its read failed) are recorded
+ * as a Rebuilt with Verdict::UnverifiedCopy, as the md RAID1/RAID10 reader does: nothing checked
+ * the served copy (the csum pass of read_partial covers parity rebuilds only); the bytes are the
+ * same either way. When no copy reads, the span is split like a RAID5/6
  * span and only the unreadable sub-blocks become Gaps. */
 std::vector<int> copy_order(const Chunk &c, uint64_t stripe_idx) {
     std::vector<int> order;
@@ -548,9 +553,11 @@ std::vector<int> copy_order(const Chunk &c, uint64_t stripe_idx) {
     return order;
 }
 
+/* served: the stripe index whose copy was returned; first: the first stripe of copy_order */
 std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset,
-                                 size_t length) {
+                                 size_t length, int &served, int &first_copy) {
     const bool raid10 = (c.type & BG_RAID10) != 0;
+    first_copy = copy_order(c, stripe_idx).front();
     if (c.beyond_tolerance && !raid10 && !c.stripes[stripe_idx % c.num_stripes].dev)
         /* beyond-tolerance semantics for a missing target in a beyond-tolerance chunk: only a genuine
          * surviving copy (RAID1/RAID1C3/RAID1C4/DUP, chunk order -- the same order copy_order gives them), else
@@ -558,7 +565,7 @@ std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t s
          * RAID10 is not refused here when its mirror partner is present: it is read per mirror group
          * below, whatever the chunk's count of missing devices, and fails only when every copy of
          * the group is absent (or unreadable). */
-        return read_stripe_beyond_tolerance(c, stripe_num, stripe_idx, stripe_offset, length);
+        return read_stripe_beyond_tolerance(c, stripe_num, stripe_idx, stripe_offset, length, &served);
     std::vector<int> order = copy_order(c, stripe_idx);
     std::string first, reasons;
     for (int p : order) {
@@ -573,6 +580,7 @@ std::vector<uint8_t> mirror_unit(const Chunk &c, uint64_t stripe_num, uint64_t s
         try {
             std::vector<uint8_t> d = s.dev->read(s.offset + stripe_offset + stripe_num * c.stripe_length, length);
             if (d.size() != length) throw OsError(short_read_msg(p, length, d.size()));
+            served = p;
             return d;
         } catch (const OsError &e) {
             if (first.empty()) first = e.what();
@@ -605,10 +613,15 @@ struct SpanCtx {
     uint64_t base;
     std::vector<Gap> &failures;
     std::vector<Rebuilt> &recovered;
+    /* mirror-copy ranges (Verdict::UnverifiedCopy), kept apart from the parity rebuilds: the csum pass
+     * (verify_rebuilt) would zero a mismatching sector, and a copy read changes no byte */
+    std::vector<Rebuilt> &copies;
 };
 
 void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
                        uint64_t pos, int level);
+void split_unit(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
+                uint64_t pos, int level);
 
 void split_span(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
                 uint64_t pos, int level) {
@@ -631,6 +644,7 @@ void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uin
 
     std::vector<uint8_t> data;
     std::optional<std::string> detail;
+    int served = -1, first_copy = -1;
     try {
         if (raid56 && c.stripes[phys].dev) {
             std::string first;
@@ -645,7 +659,7 @@ void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uin
             }
             if (failed) {
                 if (can_split) {
-                    split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
+                    split_unit(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
                     return;
                 }
                 auto r = rebuild_unit(c, stripe_num, phys, stripe_offset, length, &first);
@@ -657,13 +671,13 @@ void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uin
             data = std::move(r.first);
             detail = std::move(r.second);
         } else {
-            data = mirror_unit(c, stripe_num, stripe_idx, stripe_offset, length);
+            data = mirror_unit(c, stripe_num, stripe_idx, stripe_offset, length, served, first_copy);
         }
     } catch (const std::exception &e) {
         /* Error or OsError: split, or record at the finest size */
         if (!dynamic_cast<const Error *>(&e) && !dynamic_cast<const OsError *>(&e)) throw;
         if (can_split) {
-            split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
+            split_unit(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
             return;
         }
         add_failure(x.failures, pos, length, e.what());
@@ -672,6 +686,33 @@ void read_span_partial(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uin
     std::memcpy(x.buf.data() + (pos - x.base), data.data(), length);
     /* a parity rebuild: nothing has checked it yet (verify_rebuilt upgrades it when the csum tree can) */
     if (detail) x.recovered.push_back(Rebuilt{pos, length, Verdict::UnverifiableRebuild, *detail});
+    /* a later mirror copy served the unit (the first copy's device missing or its read failed) */
+    if (served >= 0 && first_copy >= 0 && served != first_copy) {
+        const Stripe &f = c.stripes[first_copy], &s = c.stripes[served];
+        x.copies.push_back(Rebuilt{pos, length, Verdict::UnverifiedCopy,
+                                   "primary stripe " + std::to_string(first_copy) + " (devid " + std::to_string(f.devid) +
+                                       ") unavailable/unreadable, used mirror copy on stripe " + std::to_string(served) +
+                                       " (devid " + std::to_string(s.devid) + ")"});
+    }
+}
+
+/* split_span for one read unit; at level 0 the unit's mirror-copy ranges then coalesce among themselves
+ * (adjacent ones, the first one's detail kept), never into a neighbouring unit's entry */
+void split_unit(SpanCtx &x, uint64_t stripe_num, uint64_t stripe_idx, uint64_t stripe_offset, size_t length,
+                uint64_t pos, int level) {
+    const size_t first = x.copies.size();
+    split_span(x, stripe_num, stripe_idx, stripe_offset, length, pos, level);
+    if (level != 0) return;
+    std::vector<Rebuilt> merged;
+    for (size_t i = first; i < x.copies.size(); i++) {
+        Rebuilt &r = x.copies[i];
+        if (!merged.empty() && merged.back().off + merged.back().len == r.off)
+            merged.back().len += r.len;
+        else
+            merged.push_back(std::move(r));
+    }
+    x.copies.resize(first);
+    x.copies.insert(x.copies.end(), merged.begin(), merged.end());
 }
 
 } // namespace
@@ -682,6 +723,7 @@ PartialRead ChunkStream::read_partial(uint64_t offset, size_t length, bool verif
     out.data.assign(length, 0);
     std::vector<Gap> &failures = out.failures;
     std::vector<Rebuilt> &recovered = out.recovered;
+    std::vector<Rebuilt> copies;
 
     uint64_t pos = offset;
     uint64_t remaining = length;
@@ -712,7 +754,7 @@ PartialRead ChunkStream::read_partial(uint64_t offset, size_t length, bool verif
             }
             uint64_t chunk_offset = pos - chunk.offset;
             int64_t chunk_remaining = (int64_t)chunk.length - (int64_t)chunk_offset;
-            SpanCtx x{chunk, out.data, offset, failures, recovered};
+            SpanCtx x{chunk, out.data, offset, failures, recovered, copies};
             while (remaining > 0 && chunk_remaining > 0) {
                 ReadInfo ri = get_stripe_read_info(chunk, chunk_offset);
                 uint64_t stripe_read = std::min(ri.stripe_remaining, remaining);
@@ -732,6 +774,11 @@ PartialRead ChunkStream::read_partial(uint64_t offset, size_t length, bool verif
         std::vector<Gap> merged;
         for (const Gap &f : failures) add_failure(merged, f.off, f.len, f.reason);
         failures = std::move(merged);
+    }
+    if (!copies.empty()) {
+        recovered.insert(recovered.end(), copies.begin(), copies.end());
+        std::stable_sort(recovered.begin(), recovered.end(),
+                         [](const Rebuilt &a, const Rebuilt &b) { return a.off < b.off; });
     }
     return out;
 }

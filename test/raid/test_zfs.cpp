@@ -1310,6 +1310,277 @@ TEST_CASE("zfs: mirror read_block_tolerant pieces a block from copies unreadable
     }
 }
 
+/* The block-level cases of the Dissect extension's dissect.zfs/tests/test_mirror_copy_tags.py, same
+ * geometry (ashift 12, psize 8 sectors, the block at vdev offset 0x40000), same expected ranges: the bytes
+ * served by a copy other than child 0 (block-relative, adjacent pieces coalesced). The caller labels
+ * them "block checksum verified" when checksum_ok, else "unverified copy". */
+TEST_CASE("zfs: mirror copy_ranges are the bytes a copy other than child 0 served", "[zfs][mirror]") {
+    const int ashift = 12;
+    const uint64_t S = 4096, psize = 8 * S, off = 0x40000;
+    Bytes payload(psize);
+    SplitMix r(91);
+    for (auto &b : payload)
+        b = uint8_t(r.next());
+    auto image = [&](const Bytes &content) {
+        Bytes img(off + psize + S, 0);
+        std::copy(content.begin(), content.end(), img.begin() + long(off));
+        return img;
+    };
+    using Bad = std::vector<std::pair<uint64_t, uint64_t>>;
+    auto child = [&](const Bad &bad, const Bytes *content = nullptr) -> SourcePtr {
+        Bad abs;
+        for (const auto &b : bad)
+            abs.emplace_back(off + b.first, off + b.first + b.second); /* (block offset, length) */
+        return std::make_shared<FlakySource>(image(content ? *content : payload), abs);
+    };
+    const CksumWords ck = fletcher4(payload.data(), payload.size());
+    using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
+    auto both_reads = [&](const Children &ch, const std::optional<CksumWords> &c, int n = 2) {
+        return std::vector<MirrorRead>{mirror_read_block(off, psize, ashift, n, ch, c),
+                                       mirror_read_block_tolerant(off, psize, ashift, n, ch, c)};
+    };
+    SECTION("child 0 missing: the whole block, verified / unverified") {
+        Children ch;
+        ch[1] = child({});
+        for (const MirrorRead &m : both_reads(ch, ck)) {
+            CHECK(m.data == payload);
+            CHECK(m.checksum_ok == std::optional<bool>(true));
+            CHECK(m.copy_ranges == Ranges{{0, psize}});
+        }
+        MirrorRead u = mirror_read_block(off, psize, ashift, 2, ch, std::nullopt);
+        CHECK_FALSE(u.checksum_ok.has_value());
+        CHECK(u.copy_ranges == Ranges{{0, psize}});
+    }
+    SECTION("child 0 unread over a range: child 1 serves the whole block, not pieced") {
+        Children ch;
+        ch[0] = child({{2 * S + 512, 1024}});
+        ch[1] = child({});
+        for (const MirrorRead &m : both_reads(ch, ck)) {
+            CHECK(m.data == payload);
+            CHECK_FALSE(m.pieced);
+            CHECK(m.copy_ranges == Ranges{{0, psize}});
+        }
+    }
+    SECTION("child 0 failing fletcher-4: the verified copy, whole block") {
+        Bytes stale = payload;
+        stale[100] ^= 0x01;
+        Children ch;
+        ch[0] = child({}, &stale);
+        ch[1] = child({});
+        for (const MirrorRead &m : both_reads(ch, ck)) {
+            CHECK(m.data == payload);
+            CHECK(m.checksum_ok == std::optional<bool>(true));
+            CHECK(m.copy_ranges == Ranges{{0, psize}});
+        }
+    }
+    SECTION("first copy present: no range, verifiable or not") {
+        Children ch;
+        ch[0] = child({});
+        ch[1] = child({});
+        for (const auto &c : {std::optional<CksumWords>(ck), std::optional<CksumWords>()})
+            for (const MirrorRead &m : both_reads(ch, c)) {
+                CHECK(m.data == payload);
+                CHECK(m.copy_ranges.empty());
+            }
+        Children only0; /* a missing child after the serving copy changes nothing */
+        only0[0] = child({});
+        for (const MirrorRead &m : both_reads(only0, ck))
+            CHECK(m.copy_ranges.empty());
+    }
+    SECTION("pieced: only the sector child 1 served") {
+        Children ch;
+        ch[0] = child({{1 * S, S}});
+        ch[1] = child({{5 * S + 512, 512}});
+        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 2, ch, ck);
+        CHECK(m.data == payload);
+        CHECK(m.pieced);
+        CHECK(m.failures.empty());
+        CHECK(m.checksum_ok == std::optional<bool>(true));
+        CHECK(m.copy_ranges == Ranges{{S, S}});
+    }
+    SECTION("pieced with a gap: the readable pieces child 1 served around it, unverified") {
+        Children ch;
+        ch[0] = child({{3 * S, S}});
+        ch[1] = child({{3 * S + 1024, 512}});
+        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 2, ch, ck);
+        REQUIRE(m.failures.size() == 1);
+        CHECK(std::get<0>(m.failures[0]) == 3 * S + 1024);
+        CHECK(std::get<1>(m.failures[0]) == 512);
+        CHECK_FALSE(m.checksum_ok.has_value());
+        CHECK(m.copy_ranges == Ranges{{3 * S, 1024}, {3 * S + 1536, S - 1536}});
+        CHECK(std::equal(m.data.begin(), m.data.begin() + long(3 * S + 1024), payload.begin()));
+        CHECK(std::equal(m.data.begin() + long(3 * S + 1536), m.data.end(), payload.begin() + long(3 * S + 1536)));
+    }
+    SECTION("pieced without child 0: every piece, coalesced across children 1 and 2") {
+        Children ch;
+        ch[1] = child({{0, S}});
+        ch[2] = child({{4 * S, S}});
+        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 3, ch, ck);
+        CHECK(m.data == payload);
+        CHECK(m.pieced);
+        CHECK(m.copy_ranges == Ranges{{0, psize}});
+    }
+    SECTION("a refused pieced block and an unreadable block have no range") {
+        Bytes wrong = payload;
+        wrong[6 * S] ^= 1;
+        Children ch;
+        ch[0] = child({{0, S}, {6 * S, S}});
+        ch[1] = child({{1 * S, S}}, &wrong);
+        MirrorRead m = mirror_read_block_tolerant(off, psize, ashift, 2, ch, ck);
+        CHECK_FALSE(m.has_data);
+        CHECK(m.copy_ranges.empty());
+        MirrorRead none = mirror_read_block(off, psize, ashift, 2, Children{}, ck);
+        CHECK_FALSE(none.has_data);
+        CHECK(none.copy_ranges.empty());
+    }
+}
+
+namespace {
+
+/* zfs_mirror_read_file over a two-child mirror (GPT member images, optional ddrescue mapfiles, a zdb
+ * listing with vdev_type "mirror"). present: the children the listing names (an absent child is
+ * missing); bad0: unreadable ranges of child 0's vdev area; with_cksum: the listing carries the
+ * fletcher-4 words. (A copy that reads whole but is wrong would fail the checksum calibration of the
+ * whole file; that rejection is covered at the read_block level above.) */
+FileResult mirror_file(const std::string &tag, const std::set<int> &present, const std::vector<std::pair<uint64_t, uint64_t>> &bad0,
+                       bool with_cksum, Bytes &truth, const std::vector<std::pair<uint64_t, uint64_t>> &bad1 = {}) {
+    const uint64_t psize = 16384, vdev_bytes = 1024 * 1024, part_bytes = 8 * 1024 * 1024;
+    const uint64_t part_off = 2048 * 512, base = part_off + 4 * 1024 * 1024;
+    const int nblocks = 4;
+    Bytes vdev(vdev_bytes);
+    SplitMix g(5150);
+    for (auto &x : vdev)
+        x = uint8_t(g.next());
+    const uint64_t dva0 = 64 * 1024;
+    truth.assign(vdev.begin() + long(dva0), vdev.begin() + long(dva0 + nblocks * psize));
+    const std::string dir = tmpdir();
+    std::vector<std::string> images, mapfiles;
+    std::map<int, size_t> image_of;
+    for (int d : present) {
+        image_of[d] = images.size();
+        images.push_back(dir + "/zfs_mirror_" + tag + "_child" + std::to_string(d) + ".raw");
+        write_member(images.back(), vdev, part_bytes);
+        const auto &bad = d == 0 ? bad0 : bad1;
+        if (d <= 1 && !bad.empty()) {
+            std::vector<std::pair<uint64_t, uint64_t>> abs;
+            for (const auto &b : bad)
+                abs.emplace_back(base + b.first, base + b.second);
+            mapfiles.push_back(dir + "/zfs_mirror_" + tag + "_child" + std::to_string(d) + ".map");
+            write_mapfile(mapfiles.back(), part_off + part_bytes, abs);
+        } else {
+            mapfiles.push_back("-");
+        }
+    }
+    std::ostringstream js;
+    js << "{\"ashift\": 12, \"ndisks\": 2, \"nparity\": 0, \"children\": [";
+    bool first = true;
+    for (int d : present) {
+        js << (first ? "" : ", ") << "{\"devidx\": " << d << ", \"guid\": \"1\", \"image_index\": " << image_of[d]
+           << ", \"partition_offset\": 1048576}";
+        first = false;
+    }
+    js << "], \"vdev_type\": \"mirror\", \"file_size\": " << truth.size() << ", \"blocks\": [";
+    for (int i = 0; i < nblocks; i++) {
+        js << (i ? ", " : "") << "{\"file_off\": " << uint64_t(i) * psize << ", \"vdev\": 0, \"dva_offset\": "
+           << dva0 + uint64_t(i) * psize << ", \"asize\": " << psize << ", \"lsize\": " << psize
+           << ", \"psize\": " << psize << ", \"cksum\": ";
+        if (with_cksum) {
+            const CksumWords w = fletcher4(truth.data() + uint64_t(i) * psize, psize);
+            js << "[" << w[0] << ", " << w[1] << ", " << w[2] << ", " << w[3] << "]";
+        } else {
+            js << "null";
+        }
+        js << ", \"blkid\": " << i << "}";
+    }
+    js << "]}";
+    const std::string zb = dir + "/zfs_mirror_" + tag + "_blocks.json";
+    std::ofstream(zb) << js.str();
+    Request req;
+    req.format = "zfs";
+    req.images = images;
+    req.mapfiles = mapfiles;
+    req.zfs_blocks = zb;
+    FileResult r = zfs_read_file(req);
+    for (const auto &p : images)
+        std::remove(p.c_str());
+    for (const auto &p : mapfiles)
+        if (p != "-")
+            std::remove(p.c_str());
+    std::remove(zb.c_str());
+    return r;
+}
+
+} // namespace
+
+TEST_CASE("zfs: mirror file mode tags bytes served by a later copy, never the first copy's", "[zfs][mirror]") {
+    const uint64_t psize = 16384, dva0 = 64 * 1024;
+    Bytes truth;
+    SECTION("child 0 missing, fletcher-4 listed: every block block-checksum verified") {
+        FileResult r = mirror_file("m_ck", {1}, {}, true, truth);
+        CHECK(r.pr.failures.empty());
+        CHECK(r.pr.data == truth);
+        REQUIRE(r.pr.recovered.size() == 4);
+        for (size_t i = 0; i < 4; i++) {
+            CHECK(r.pr.recovered[i].off == i * psize);
+            CHECK(r.pr.recovered[i].len == psize);
+            CHECK(r.pr.recovered[i].verdict == Verdict::BlockChecksumVerified);
+            CHECK(r.pr.recovered[i].how == "mirror: served by a later copy");
+        }
+        CHECK(r.stats.at("zfs_cksum_calibration").at("verdict").as_string() == "fletcher4");
+        CHECK(r.stats.at("recovered_bytes").as_uint() == 4 * psize);
+    }
+    SECTION("child 0 missing, no checksum: unverified copy") {
+        FileResult r = mirror_file("m_nock", {1}, {}, false, truth);
+        CHECK(r.pr.failures.empty());
+        CHECK(r.pr.data == truth);
+        REQUIRE(r.pr.recovered.size() == 4);
+        for (const auto &x : r.pr.recovered)
+            CHECK(x.verdict == Verdict::UnverifiedCopy);
+    }
+    SECTION("child 0 rejected (its read failed): that block only, by the later copy") {
+        FileResult r = mirror_file("rej", {0, 1}, {{dva0 + psize + 4096, dva0 + psize + 8192}}, true, truth);
+        CHECK(r.pr.failures.empty());
+        CHECK(r.pr.data == truth);
+        REQUIRE(r.pr.recovered.size() == 1);
+        CHECK(r.pr.recovered[0].off == psize);
+        CHECK(r.pr.recovered[0].len == psize);
+        CHECK(r.pr.recovered[0].verdict == Verdict::BlockChecksumVerified);
+        CHECK(r.pr.recovered[0].how == "mirror: served by a later copy");
+    }
+    SECTION("pieced blocks: only the pieces child 1 served, also around a hole") {
+        /* block 1: child 0 unreadable in its sector 1, child 1 in its sector 3 -> pieced, verified;
+         * block 2: child 0 unreadable in sector 0, child 1 over 512 bytes of it -> a hole, unverified */
+        FileResult r = mirror_file("pieced", {0, 1}, {{dva0 + psize + 4096, dva0 + psize + 8192}, {dva0 + 2 * psize, dva0 + 2 * psize + 4096}},
+                                   true, truth, {{dva0 + psize + 12288, dva0 + psize + 16384}, {dva0 + 2 * psize + 1024, dva0 + 2 * psize + 1536}});
+        REQUIRE(r.pr.failures.size() == 1);
+        CHECK(r.pr.failures[0].off == 2 * psize + 1024);
+        CHECK(r.pr.failures[0].len == 512);
+        Bytes want = truth;
+        std::fill(want.begin() + long(2 * psize + 1024), want.begin() + long(2 * psize + 1536), 0);
+        CHECK(r.pr.data == want);
+        REQUIRE(r.pr.recovered.size() == 3);
+        CHECK(r.pr.recovered[0].off == psize + 4096);
+        CHECK(r.pr.recovered[0].len == 4096);
+        CHECK(r.pr.recovered[0].verdict == Verdict::BlockChecksumVerified);
+        CHECK(r.pr.recovered[0].how == "mirror: pieced per sector from the readable copies");
+        CHECK(r.pr.recovered[1].off == 2 * psize);
+        CHECK(r.pr.recovered[1].len == 1024);
+        CHECK(r.pr.recovered[2].off == 2 * psize + 1536);
+        CHECK(r.pr.recovered[2].len == 4096 - 1536);
+        for (size_t i = 1; i < 3; i++)
+            CHECK(r.pr.recovered[i].verdict == Verdict::UnverifiedCopy);
+        CHECK(r.stats.at("recovered_bytes").as_uint() == 4096 + 4096 - 512);
+    }
+    SECTION("first copy present and readable (child 1 missing or present): no tag") {
+        for (const std::set<int> &present : {std::set<int>{0, 1}, std::set<int>{0}}) {
+            FileResult r = mirror_file("first" + std::to_string(present.size()), present, {}, true, truth);
+            CHECK(r.pr.failures.empty());
+            CHECK(r.pr.data == truth);
+            CHECK(r.pr.recovered.empty());
+        }
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------
  * EOF zero padding: the zero padding after a file's last record as known sectors. A row whose
  * data from row-relative `eof` on is zero (the last record of an uncompressed file), with parity

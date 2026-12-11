@@ -225,6 +225,10 @@ struct MirrorRead {
     std::vector<std::string> rejected;
     std::vector<std::tuple<uint64_t, uint64_t, std::string>> failures;
     bool pieced = false;
+    /* block-relative (offset, length) of the bytes of data served by a copy other than the first one
+     * (child 0), for whatever reason child 0 did not serve them (missing, read failed, checksum
+     * mismatch); adjacent pieces coalesced, clipped to psize. Empty when child 0 served everything. */
+    std::vector<std::pair<uint64_t, uint64_t>> copy_ranges;
 };
 MirrorRead mirror_read_block(uint64_t dva_off, uint64_t psize, int ashift, int nchildren, const Children &children,
                              const std::optional<CksumWords> &ck);

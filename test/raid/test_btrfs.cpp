@@ -195,6 +195,32 @@ bool equal_logical(const Layout &L, const PartialRead &pr, uint64_t off = 0) {
     return std::memcmp(pr.data.data(), L.logical.data() + off, pr.data.size()) == 0;
 }
 
+/* A mirror profile (RAID1/RAID1C3/RAID1C4/DUP/RAID10): the 512-byte logical units (offsets from C0 / 512)
+ * whose first copy (stripe 0; RAID10: the first stripe of the column's mirror group) is on a missing
+ * device while another copy is present -- the units a read serves from a later copy. */
+std::set<uint64_t> later_copy_units(const Layout &L) {
+    std::set<uint64_t> out;
+    for (uint64_t l = 0; l < L.length; l += 512) {
+        int first = 0, ncopies = L.n;
+        if (L.type & BG_RAID10) {
+            first = (int)(((l / L.sl) % (uint64_t)(L.n / L.sub)) * L.sub);
+            ncopies = L.sub;
+        }
+        bool other = false;
+        for (int j = 1; j < ncopies; j++) other = other || !L.missing[L.stripe_dev[first + j]];
+        if (L.missing[L.stripe_dev[first]] && other) out.insert(l / 512);
+    }
+    return out;
+}
+
+/* the 512-byte units (offsets from C0 / 512) the recovered ranges cover */
+std::set<uint64_t> recovered_units(const PartialRead &pr) {
+    std::set<uint64_t> out;
+    for (const auto &r : pr.recovered)
+        for (uint64_t p = r.off - C0; p < r.off - C0 + r.len; p += 512) out.insert(p / 512);
+    return out;
+}
+
 /* A verifier with known-good crc32c per sector; behaviour switchable per test. */
 class FakeVerifier : public CsumVerifier {
   public:
@@ -317,7 +343,10 @@ TEST_CASE("btrfs: RAID10 with more than one mirror pair maps column k to stripe 
     auto cs2 = make_stream(L);
     PartialRead pr2 = cs2->read_partial(C0, L.length);
     CHECK(pr2.failures.empty());
-    CHECK(pr2.recovered.empty()); /* mirror reads are not reconstructions */
+    /* column 1's first copy (stripe 2) is missing: its bytes come from stripe 3, an unverified copy */
+    CHECK(recovered_units(pr2) == later_copy_units(L));
+    CHECK(recovered_units(pr2).size() * 512 == L.length / 2);
+    for (auto &r : pr2.recovered) CHECK(r.verdict == Verdict::UnverifiedCopy);
     CHECK(equal_logical(L, pr2));
 }
 
@@ -341,8 +370,16 @@ TEST_CASE("btrfs: missing devices within tolerance; beyond tolerance refuses at 
         PartialRead pr = cs->read_partial(C0, L.length);
         CHECK(pr.failures.empty());
         CHECK(equal_logical(L, pr));
-        CHECK(pr.recovered.empty() == !c.rebuilt);
-        for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
+        if (c.rebuilt) { /* parity rebuilds */
+            CHECK(!pr.recovered.empty());
+            for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
+        } else { /* mirror reads: tagged exactly where the first copy is missing */
+            CHECK(recovered_units(pr) == later_copy_units(L));
+            for (auto &r : pr.recovered) {
+                CHECK(r.verdict == Verdict::UnverifiedCopy);
+                CHECK(r.how.find("unavailable/unreadable, used mirror copy on stripe ") != std::string::npos);
+            }
+        }
     }
     /* beyond tolerance: ChunkStream.add throws */
     struct B {
@@ -453,7 +490,14 @@ TEST_CASE("btrfs: allow_missing_beyond_tolerance: only genuine surviving copies,
             REQUIRE(!pr.failures.empty());
             CHECK(pr.failures[0].reason == b.reason);
         }
-        for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
+        if (b.t & BG_RAID56_MASK) {
+            for (auto &r : pr.recovered) CHECK(r.how.find(" missing") != std::string::npos);
+        } else if (b.t & (BG_RAID1_MASK | BG_DUP | BG_RAID10)) { /* a later copy served: tagged, nothing else */
+            CHECK(recovered_units(pr) == later_copy_units(L));
+            for (auto &r : pr.recovered) CHECK(r.verdict == Verdict::UnverifiedCopy);
+        } else {
+            CHECK(pr.recovered.empty());
+        }
     }
     /* within tolerance the flag changes nothing: beyond_tolerance false, the same rebuild */
     Layout L = make_layout(BG_RAID5, 3);
@@ -598,7 +642,7 @@ TEST_CASE("btrfs: a short read on a present member falls back to the redundancy"
             if (r.how.find("short read on stripe") != std::string::npos) saw_short = true;
         CHECK(saw_short);
     }
-    SECTION("RAID1 / DUP / RAID10: a bad or short copy is replaced by the other copy, not labelled rebuilt") {
+    SECTION("RAID1 / DUP / RAID10: a bad or short copy is replaced by the other copy, tagged unverified copy") {
         for (uint64_t t : {uint64_t(BG_RAID1), uint64_t(BG_DUP), uint64_t(BG_RAID10), uint64_t(BG_RAID1C3)}) {
             Layout L = make_layout(t, t == BG_RAID10 ? 4 : t == BG_RAID1C3 ? 3 : 2);
             L.devs[0]->bad.push_back({L.stripe_off[0] + 5000, 3000});
@@ -606,7 +650,15 @@ TEST_CASE("btrfs: a short read on a present member falls back to the redundancy"
             PartialRead pr = cs->read_partial(C0, L.length);
             INFO(profile_name(t));
             CHECK(pr.failures.empty());
-            CHECK(pr.recovered.empty());
+            /* the read unit whose first copy failed (RAID10: column 0 of row 0; else the whole chunk span)
+             * came from the next copy */
+            REQUIRE(pr.recovered.size() == 1);
+            CHECK(pr.recovered[0].off == C0);
+            CHECK(pr.recovered[0].len == (t == BG_RAID10 ? 65536 : L.length));
+            CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
+            CHECK(pr.recovered[0].how == std::string("primary stripe 0 (devid 1) unavailable/unreadable, used mirror "
+                                                     "copy on stripe 1 (devid ") +
+                                             (t == BG_DUP ? "1)" : "2)"));
             CHECK(equal_logical(L, pr));
         }
         Layout L = make_layout(BG_RAID1, 2);
@@ -614,6 +666,8 @@ TEST_CASE("btrfs: a short read on a present member falls back to the redundancy"
         auto cs = make_stream(L);
         PartialRead pr = cs->read_partial(C0, L.length);
         CHECK(pr.failures.empty());
+        REQUIRE(pr.recovered.size() == 1);
+        CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
         CHECK(equal_logical(L, pr));
     }
     SECTION("RAID1: both copies bad at one position: exactly that position is a gap") {
@@ -629,6 +683,13 @@ TEST_CASE("btrfs: a short read on a present member falls back to the redundancy"
         std::vector<uint8_t> want = L.logical;
         std::fill(want.begin() + 6144, want.begin() + 7168, 0);
         CHECK(pr.data == want);
+        /* only the bytes copy 1 served around the gap are tagged; copy 0 served the rest */
+        REQUIRE(pr.recovered.size() == 2);
+        CHECK(pr.recovered[0].off == C0 + 4096);
+        CHECK(pr.recovered[0].len == 2048);
+        CHECK(pr.recovered[1].off == C0 + 7168);
+        CHECK(pr.recovered[1].len == 1024);
+        for (auto &r : pr.recovered) CHECK(r.verdict == Verdict::UnverifiedCopy);
     }
     SECTION("SINGLE / RAID0: no redundancy, the unreadable 512 B are gaps") {
         Layout L = make_layout(BG_RAID0, 2);
@@ -638,6 +699,153 @@ TEST_CASE("btrfs: a short read on a present member falls back to the redundancy"
         REQUIRE(pr.failures.size() == 1);
         CHECK(pr.failures[0].off == C0 + 65536 + 512);
         CHECK(pr.failures[0].len == 512);
+    }
+}
+
+TEST_CASE("btrfs: bytes served by a later mirror copy are tagged unverified copy, first-copy bytes are not",
+          "[btrfs]") {
+    SECTION("RAID1: the first stripe's device missing") {
+        Layout L = make_layout(BG_RAID1, 2);
+        L.missing[0] = true;
+        auto cs = make_stream(L);
+        PartialRead pr = cs->read_partial(C0, L.length);
+        CHECK(pr.failures.empty());
+        CHECK(equal_logical(L, pr));
+        REQUIRE(pr.recovered.size() == 1);
+        CHECK(pr.recovered[0].off == C0);
+        CHECK(pr.recovered[0].len == L.length);
+        CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
+        CHECK(std::string(verdict_str(pr.recovered[0].verdict)) == "unverified copy");
+        CHECK(pr.recovered[0].how ==
+              "primary stripe 0 (devid 1) unavailable/unreadable, used mirror copy on stripe 1 (devid 2)");
+        CHECK(pr.outcome() == std::string("recovered"));
+    }
+    SECTION("RAID1: an unread range on the first copy tags exactly the read unit the second copy served") {
+        Layout L = make_layout(BG_RAID1, 2);
+        L.devs[0]->bad.push_back({L.stripe_off[0] + 8192, 512});
+        auto cs = make_stream(L);
+        PartialRead hit = cs->read_partial(C0 + 8192, 4096);
+        CHECK(hit.failures.empty());
+        CHECK(equal_logical(L, hit, 8192));
+        REQUIRE(hit.recovered.size() == 1);
+        CHECK(hit.recovered[0].off == C0 + 8192);
+        CHECK(hit.recovered[0].len == 4096);
+        CHECK(hit.recovered[0].verdict == Verdict::UnverifiedCopy);
+        PartialRead miss = cs->read_partial(C0, 4096); /* the first copy reads: no tag */
+        CHECK(miss.failures.empty());
+        CHECK(miss.recovered.empty());
+        CHECK(equal_logical(L, miss));
+    }
+    SECTION("first copy present (a later copy missing): no tag") {
+        struct P {
+            uint64_t t;
+            int n;
+            std::vector<int> drop;
+        } cases[] = {{BG_RAID1, 2, {1}}, {BG_RAID1C3, 3, {2}}, {BG_RAID1C4, 4, {1, 3}}, {BG_RAID10, 4, {1, 3}}};
+        for (auto &c : cases) {
+            Layout L = make_layout(c.t, c.n);
+            for (int d : c.drop) L.missing[d] = true;
+            auto cs = make_stream(L);
+            INFO(profile_name(c.t));
+            PartialRead pr = cs->read_partial(C0, L.length);
+            CHECK(pr.failures.empty());
+            CHECK(pr.recovered.empty());
+            CHECK(equal_logical(L, pr));
+        }
+    }
+    SECTION("the csum pass leaves a copy alone: no bytes zeroed, the tag stays unverified copy") {
+        Layout L = make_layout(BG_RAID1, 2);
+        L.missing[0] = true;
+        auto cs = make_stream(L);
+        FakeVerifier v(L, 4096);
+        for (auto &g : v.good) g.second ^= 1; /* every sector would mismatch, were it checked */
+        cs->set_verifier(&v);
+        PartialRead pr = cs->read_partial(C0, L.length);
+        CHECK(pr.failures.empty());
+        CHECK(equal_logical(L, pr));
+        REQUIRE(pr.recovered.size() == 1);
+        CHECK(pr.recovered[0].verdict == Verdict::UnverifiedCopy);
+        CHECK(v.calls == 0);
+    }
+}
+
+/* The synthetic cases of the Dissect extension's dissect.btrfs/tests/test_mirror_copy_tags.py on this
+ * file's layouts, with the same expected ranges: a span the first copy did not serve is tagged whole;
+ * when every copy fails somewhere in it, only the 4 KiB / 512 B sub-blocks another copy served,
+ * coalesced within the unit. */
+TEST_CASE("btrfs: copy tags match the Dissect extension's cases (sub-block retry, RAID10 groups)", "[btrfs]") {
+    auto copy_units = [](const PartialRead &pr) {
+        std::vector<std::pair<uint64_t, uint64_t>> v;
+        for (const auto &r : pr.recovered) {
+            CHECK(r.verdict == Verdict::UnverifiedCopy);
+            v.emplace_back(r.off - C0, r.len);
+        }
+        return v;
+    };
+    using Ranges = std::vector<std::pair<uint64_t, uint64_t>>;
+    const uint64_t SL = 65536;
+    SECTION("every copy bad somewhere in one span: only copy 0's bad sub-block is tagged") {
+        for (auto p : std::vector<std::pair<uint64_t, int>>{{BG_RAID1, 2}, {BG_RAID1C3, 3}, {BG_RAID1C4, 4}, {BG_DUP, 2}}) {
+            Layout L = make_layout(p.first, p.second);
+            for (int i = 0; i < p.second; i++)
+                L.devs[L.stripe_dev[i]]->bad.push_back({L.stripe_off[i] + SL + i * 8192, 4096});
+            auto cs = make_stream(L);
+            INFO(profile_name(p.first));
+            PartialRead pr = cs->read_partial(C0, L.length);
+            CHECK(pr.failures.empty());
+            CHECK(equal_logical(L, pr));
+            CHECK(copy_units(pr) == Ranges{{SL, 4096}});
+        }
+    }
+    SECTION("pieces next to a gap: tagged per side, the gap unchanged") {
+        Layout L = make_layout(BG_RAID1, 2);
+        L.devs[0]->bad.push_back({L.stripe_off[0] + 2 * SL, 4096});
+        L.devs[1]->bad.push_back({L.stripe_off[1] + 2 * SL + 1024, 512});
+        auto cs = make_stream(L);
+        PartialRead pr = cs->read_partial(C0, L.length);
+        REQUIRE(pr.failures.size() == 1);
+        CHECK(pr.failures[0].off == C0 + 2 * SL + 1024);
+        CHECK(pr.failures[0].len == 512);
+        CHECK(copy_units(pr) == Ranges{{2 * SL, 1024}, {2 * SL + 1536, 4096 - 1536}});
+    }
+    SECTION("RAID10: the first stripe missing tags its mirror group's columns only, one range per unit") {
+        Layout L = make_layout(BG_RAID10, 4, SL, 4);
+        L.missing[0] = true;
+        auto cs = make_stream(L);
+        PartialRead pr = cs->read_partial(C0, L.length);
+        CHECK(pr.failures.empty());
+        CHECK(equal_logical(L, pr));
+        CHECK(copy_units(pr) == Ranges{{0, SL}, {2 * SL, SL}, {4 * SL, SL}, {6 * SL, SL}});
+        for (const auto &r : pr.recovered)
+            CHECK(r.how == "primary stripe 0 (devid 1) unavailable/unreadable, used mirror copy on stripe 1 (devid 2)");
+    }
+    SECTION("RAID10: both copies of a unit bad at different places: only the sub-block from the mirror") {
+        Layout L = make_layout(BG_RAID10, 4, SL, 4);
+        L.devs[0]->bad.push_back({L.stripe_off[0], 4096});
+        L.devs[1]->bad.push_back({L.stripe_off[1] + 16384, 4096});
+        auto cs = make_stream(L);
+        PartialRead pr = cs->read_partial(C0, L.length);
+        CHECK(pr.failures.empty());
+        CHECK(equal_logical(L, pr));
+        CHECK(copy_units(pr) == Ranges{{0, 4096}});
+    }
+    SECTION("RAID10: the second group's first copy unread in row 1: that column whole") {
+        Layout L = make_layout(BG_RAID10, 4, SL, 4);
+        L.devs[2]->bad.push_back({L.stripe_off[2] + SL + 512, 512});
+        auto cs = make_stream(L);
+        PartialRead pr = cs->read_partial(C0, L.length);
+        CHECK(pr.failures.empty());
+        CHECK(copy_units(pr) == Ranges{{3 * SL, SL}});
+    }
+    SECTION("tags do not depend on the csum switch") {
+        Layout L = make_layout(BG_RAID1, 2);
+        L.devs[0]->bad.push_back({L.stripe_off[0] + SL, 512});
+        auto cs = make_stream(L);
+        for (bool verify : {true, false}) {
+            PartialRead pr = cs->read_partial(C0, L.length, verify);
+            CHECK(pr.failures.empty());
+            CHECK(copy_units(pr) == Ranges{{0, L.length}});
+        }
     }
 }
 
