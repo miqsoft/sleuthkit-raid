@@ -13,10 +13,10 @@ make -j4 test/raid/raid_tests
 RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
 ```
 
-Expected: `All tests passed (77805 assertions in 239 test cases)`. Run it from the repository root; from another directory, also set `TSK_RAID_TEST_DATA=<repo>/test/raid/data`. A few cases print a warning and skip because they need external data:
+Expected: `All tests passed (77857 assertions in 241 test cases)`. Run it from the repository root; from another directory, also set `TSK_RAID_TEST_DATA=<repo>/test/raid/data`. A few cases print a warning and skip because they need external data:
 
-- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 79069 assertions in 239 test cases.
-- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` (the dataset on Zenodo: https://doi.org/10.5281/zenodo.23213716). The ddrescue mapfiles of the bad-sector cases these tests read are bundled in `test/raid/data/mapfiles/`. With everything set: 79196 assertions in 239 test cases.
+- **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 79121 assertions in 241 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` (the dataset on Zenodo: https://doi.org/10.5281/zenodo.23213716). The ddrescue mapfiles of the bad-sector cases these tests read are bundled in `test/raid/data/mapfiles/`. With everything set: 79248 assertions in 241 test cases.
 
 ## Try the reader
 
@@ -53,4 +53,4 @@ We are submitting these changes to The Sleuth Kit one at a time. The RAID layer 
 
 ## Note
 
-The first commit (`fd87e36`, Release snapshot) is the pinned code that produced the paper's results. It was prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. That preparation changed no code path. Later commits change code: fixes for bugs found after the paper, and a check verdict on every recovered range (`recovered` entries in the JSON output). To reproduce the paper's numbers, check out the pinned commit. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
+The first commit (`fd87e36`, Release snapshot) is the pinned code that produced the paper's results. It was prepared for double-blind review: history removed, and identifying paths, project names and internal labels removed from comments, messages and test names. That preparation changed no code path. Later commits change code: fixes for bugs found after the paper, a check verdict on every recovered range (`recovered` entries in the JSON output), and, with `--eof-known`, the served EOF-padding rebuild that the block checksum cannot decide: if other bytes of a ZFS block stay lost, a rebuild that takes the zero padding past the file's end as known is served only where the zdb listing says the block is not encrypted (`"encrypted": false`), no spare parity disagrees and every readable padding sector is zero, with the row's own verdict (`parity cross-check agrees` or `unverifiable rebuild`) and the remaining bytes as gaps. To reproduce the paper's numbers, check out the pinned commit. Some `--opt` values are short commit ids that select a reader variant; they are part of the interface and were kept.
