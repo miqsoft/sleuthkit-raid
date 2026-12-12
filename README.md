@@ -16,7 +16,7 @@ RAID_TEST_TMPDIR=$(mktemp -d) test/raid/raid_tests
 Expected: `All tests passed (77805 assertions in 239 test cases)`. Run it from the repository root; from another directory, also set `TSK_RAID_TEST_DATA=<repo>/test/raid/data`. A few cases print a warning and skip because they need external data:
 
 - **Dissect fixtures** (from the companion Dissect repository): set `RAID_TEST_MD_DATA=<dissect>/dissect.volume/tests/_data/md`, and `BTRFS_FIXTURES=<dir>` holding the gunzipped `dissect.btrfs/tests/_data/btrfs-*.bin.gz`. Expected: 79069 assertions in 239 test cases.
-- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` (the dataset on Zenodo: https://zenodo.org/records/23224458). The ddrescue mapfiles of the bad-sector cases these tests read are bundled in `test/raid/data/mapfiles/`. With everything set: 79196 assertions in 239 test cases.
+- **Evaluation corpus** (multi-GiB, not included): set `RAID_CORPUS=<corpus root>` (the dataset on Zenodo: https://doi.org/10.5281/zenodo.23213716). The ddrescue mapfiles of the bad-sector cases these tests read are bundled in `test/raid/data/mapfiles/`. With everything set: 79196 assertions in 239 test cases.
 
 ## Try the reader
 
