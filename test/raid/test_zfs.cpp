@@ -1907,7 +1907,8 @@ TEST_CASE("zfs EOF padding: a sector straddling EOF is never known; it is used o
     REQUIRE(known.size() == 7);
     CHECK(known.count({last, 3 * sec}) == 0);
     auto ver = make_blkptr_verifier(fletcher4(p.truth.data(), p.truth.size()));
-    SECTION("the straddling piece unreadable: its position stays lost, nothing is served, the rest is marked") {
+    SECTION("the straddling piece unreadable, block not known unencrypted: its position stays lost, nothing is "
+            "served, the rest is marked") {
         BadMap bad;
         pad_kill(p, bad, last, 3);
         pad_kill(p, bad, 2, 3);
@@ -1916,7 +1917,8 @@ TEST_CASE("zfs EOF padding: a sector straddling EOF is never known; it is used o
         const RowResult plain = read_row_tolerant(p.rmap, ch, sec, ver.get());
         CHECK(gap_bytes(plain) == 3 * sec);
         KnownOutcome oc;
-        const RowResult r = read_row_tolerant_known(p.rmap, ch, sec, ver.get(), nullptr, 512, known, ver.get(), &oc);
+        const RowResult r =
+            read_row_tolerant_known(p.rmap, ch, sec, ver.get(), nullptr, 512, known, ver.get(), &oc, nullptr, false);
         CHECK(r.data == plain.data);
         CHECK(same_ranges(r, plain));
         CHECK_FALSE(oc.served);
@@ -1928,6 +1930,36 @@ TEST_CASE("zfs EOF padding: a sector straddling EOF is never known; it is used o
         CHECK(closable == 3 * (sec - 512));
         for (const auto &f : r.failures)
             CHECK(f.reason.find(EOF_KNOWN_ZERO_NOT_SERVED) != std::string::npos);
+    }
+    SECTION("the straddling piece unreadable, block known unencrypted: served with the straddling pieces left "
+            "in gaps, no wrong byte, never checksum verified") {
+        BadMap bad;
+        pad_kill(p, bad, last, 3);
+        pad_kill(p, bad, 2, 3);
+        pad_kill(p, bad, 3, 3);
+        const Children ch = pad_children(p, bad);
+        KnownOutcome oc;
+        std::vector<std::pair<uint64_t, uint64_t>> served;
+        const RowResult r =
+            read_row_tolerant_known(p.rmap, ch, sec, ver.get(), &served, 512, known, ver.get(), &oc, nullptr, true);
+        CHECK(oc.served);
+        CHECK(oc.unverified);
+        CHECK(oc.unsolved_bytes == 1536);
+        CHECK(gap_bytes(r) == 1536);
+        std::vector<bool> gap(r.data.size(), false);
+        for (const auto &f : r.failures)
+            for (uint64_t i = f.off; i < f.off + f.len && i < gap.size(); i++)
+                gap[size_t(i)] = true;
+        size_t wrong = 0;
+        for (size_t i = 0; i < r.data.size() && i < size_t(eof); i++)
+            if (!gap[i] && r.data[i] != p.truth[i])
+                wrong++;
+        CHECK(wrong == 0);
+        REQUIRE(r.detail);
+        CHECK(r.detail->find("so the block checksum cannot decide") != std::string::npos);
+        CHECK(row_verdict(r) != Verdict::BlockChecksumVerified);
+        for (const auto &l : rebuilt_labels(r, served))
+            CHECK(l.verdict != Verdict::BlockChecksumVerified);
     }
     SECTION("the straddling piece readable: the position is solved piece by piece, verified, exact") {
         BadMap bad;
@@ -2084,4 +2116,11 @@ TEST_CASE("zfs EOF padding: zfs_read_file --eof-known on the committed RAID-Z3 c
             std::remove(p.c_str());
     std::remove(listing(psize).c_str());
     std::remove(listing(2 * psize).c_str());
+}
+
+TEST_CASE("zfs EOF padding: only a listing block that says encrypted false allows an unverified rebuild",
+          "[zfs][eof_known]") {
+    CHECK(listing_block_unencrypted(Json::parse(R"({"psize": 4096, "lsize": 4096, "encrypted": false})")));
+    CHECK_FALSE(listing_block_unencrypted(Json::parse(R"({"psize": 4096, "lsize": 4096, "encrypted": true})")));
+    CHECK_FALSE(listing_block_unencrypted(Json::parse(R"({"psize": 4096, "lsize": 4096})")));
 }

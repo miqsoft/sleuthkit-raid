@@ -1587,6 +1587,39 @@ size_t known_unreadable(const RaidzMap &rmap, const Children &children, const Kn
 
 const char *const EOF_KNOWN_ZERO_NOT_SERVED = "eof_known_zero_not_served";
 
+bool SERVE_UNVERIFIED_EOF_PADDING = true;
+
+size_t readable_known_nonzero(const RaidzMap &rmap, const Children &children, const KnownSectors &known) {
+    size_t n = 0;
+    for (const auto &k : known) {
+        const RaidzColumn &c = rmap.columns.at(size_t(k.first));
+        auto it = children.find(c.devidx);
+        if (it == children.end() || !it->second)
+            continue;
+        const PartialRead pr = it->second->read_partial(c.offset + k.second, size_t(KNOWN_UNIT));
+        if (!pr.failures.empty() || pr.data.size() != KNOWN_UNIT)
+            continue;
+        for (uint8_t b : pr.data)
+            if (b) {
+                n++;
+                break;
+            }
+    }
+    return n;
+}
+
+std::string known_unverified_note(size_t n_unreadable, uint64_t n_lost) {
+    return "EOF zero padding: " + std::to_string(n_unreadable) + " unreadable " + std::to_string(KNOWN_UNIT) +
+           "-byte pieces wholly past the file's EOF taken as known zeros; " + std::to_string(n_lost) +
+           " other bytes of the block stay gaps, so the block checksum cannot decide";
+}
+
+std::optional<std::string> known_add_unverified_note(const std::optional<std::string> &detail, size_t n_unreadable,
+                                                     uint64_t n_lost) {
+    return detail ? *detail + "; " + known_unverified_note(n_unreadable, n_lost)
+                  : known_unverified_note(n_unreadable, n_lost);
+}
+
 std::string known_detail_note(size_t n_unreadable) {
     return "EOF zero padding: " + std::to_string(n_unreadable) + " unreadable " + std::to_string(KNOWN_UNIT) +
            "-byte pieces wholly past the file's EOF taken as known zeros; block checksum verified";
@@ -1665,7 +1698,7 @@ bool known_overlaps(uint64_t off, uint64_t len, const std::vector<std::pair<uint
 RowResult read_row_tolerant_known(const RaidzMap &rmap, const Children &children, uint64_t sector, Verifier *verify,
                                   std::vector<std::pair<uint64_t, uint64_t>> *rebuilt_out, uint64_t min_sector,
                                   const KnownSectors &known, Verifier *known_verify, KnownOutcome *outcome,
-                                  Verifier *known_decide) {
+                                  Verifier *known_decide, bool allow_unverified) {
     KnownOutcome oc;
     oc.n_known = known.size();
     std::vector<std::pair<uint64_t, uint64_t>> out0;
@@ -1711,7 +1744,21 @@ RowResult read_row_tolerant_known(const RaidzMap &rmap, const Children &children
             return done(std::move(res1), out1);
         }
     }
-    oc.why = known_why(unsolved_bytes, rejected, decide != nullptr, ok);
+    oc.unsolved_bytes = unsolved_bytes;
+    if (unsolved_bytes && rejected.empty() && allow_unverified && SERVE_UNVERIFIED_EOF_PADDING) {
+        /* step 7: the block checksum cannot decide; serve with the row's parity verdicts if every
+         * readable known sector is zero */
+        const size_t nonzero = readable_known_nonzero(rmap, children, known);
+        if (!nonzero) {
+            res1.detail = known_add_unverified_note(res1.detail, oc.n_unreadable, unsolved_bytes);
+            oc.served = true;
+            oc.unverified = true;
+            return done(std::move(res1), out1);
+        }
+        oc.why = std::to_string(nonzero) + " readable padding pieces of the block are not zero";
+    } else {
+        oc.why = known_why(unsolved_bytes, rejected, decide != nullptr, ok);
+    }
     for (auto &f : res0.failures)
         if (known_overlaps(f.off, f.len, oc.closable))
             f.reason = known_mark(f.reason, oc.why);
@@ -1977,6 +2024,10 @@ std::vector<std::optional<raidz::CksumWords>> zfs_listing_cksums(const std::stri
     return exact_cksums(path, nblocks);
 }
 
+bool listing_block_unencrypted(const Json &blk) {
+    return blk.has("encrypted") && blk.at("encrypted").type() == Json::Type::Bool && !blk.at("encrypted").as_bool();
+}
+
 void EofKnownTally::add(const std::string &blkid, const raidz::KnownOutcome &oc) {
     if (oc.n_unreadable == 0)
         return; /* no plain-read gap in the block, or every known sector reads: nothing to do */
@@ -1985,9 +2036,11 @@ void EofKnownTally::add(const std::string &blkid, const raidz::KnownOutcome &oc)
     if (!oc.attempted)
         return; /* the known zeros close no gap */
     blocks_attempted++;
-    if (oc.served)
+    if (oc.served) {
         blocks_served++;
-    else
+        if (oc.unverified)
+            blocks_served_unverified++;
+    } else
         not_served.emplace_back(blkid, oc.why);
 }
 
@@ -1995,12 +2048,15 @@ Json EofKnownTally::json() const {
     Json j = Json::object();
     j["rule"] = Json("known zeros past EOF: in an uncompressed block (lsize == psize) every 512-byte data sector wholly at or "
                      "past file_size (the zdb listing's object size) is a known zero; a block re-read with them is "
-                     "served only if it has no gap and its block checksum verifies, else the plain read's result stays");
+                     "served if it has no gap and its block checksum verifies, or, with gaps left (so the checksum "
+                     "cannot decide), if nothing was rejected, every readable known sector is zero and the listing "
+                     "says the block is unencrypted; else the plain read's result stays");
     j["blocks_not_uncompressed"] = Json(blocks_not_uncompressed);
     j["blocks_known_unreadable"] = Json(blocks_known_unreadable);
     j["known_sectors_unreadable"] = Json(known_sectors_unreadable);
     j["blocks_attempted"] = Json(blocks_attempted);
     j["blocks_served"] = Json(blocks_served);
+    j["blocks_served_unverified"] = Json(blocks_served_unverified);
     Json ns = Json::array();
     for (const auto &n : not_served) {
         Json e = Json::object();
@@ -2490,7 +2546,7 @@ FileResult zfs_read_file(const Request &req) {
                 kz = raidz::make_known_zero_verifier(*cksums[bi]);
             raidz::KnownOutcome oc;
             res = raidz::read_row_tolerant_known(rmap, children, uint64_t(1) << ashift, verify.get(), &served, 512,
-                                                 known, verify.get(), &oc, kz.get());
+                                                 known, verify.get(), &oc, kz.get(), listing_block_unencrypted(blk));
             if (not_uncompressed && !res.failures.empty())
                 eof_tally.blocks_not_uncompressed++;
             eof_tally.add(json_int_text(blk.at("blkid")), oc);

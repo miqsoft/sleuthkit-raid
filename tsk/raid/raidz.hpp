@@ -269,7 +269,15 @@ Verdict row_verdict(const RowResult &res);
  *      block; otherwise the plain result stays, gaps and all, and the reason is returned;
  *   4. the caller derives the set from the file size it already has (the zdb listing's file_size);
  *   5. no set = byte-identical to the plain read (read_row_tolerant itself is unchanged; these are additions);
- *   6. a sector rebuilt that way is labelled BlockChecksumVerified (the detail says so). */
+ *   6. a sector rebuilt that way is labelled BlockChecksumVerified (the detail says so);
+ *   7. if gaps remain in the re-read (other bytes of the block stay lost, so the block checksum
+ *      cannot decide), nothing in it was rejected, every READABLE known sector reads as zero and the
+ *      caller knows the block to be unencrypted (allow_unverified), the re-read is served with its
+ *      gaps (SERVE_UNVERIFIED_EOF_PADDING); each rebuilt range keeps its own parity verdict
+ *      (ParityCrossCheckAgrees or UnverifiableRebuild), never BlockChecksumVerified. */
+
+/** Serve a known-zero rebuild the block checksum cannot decide (contract step 7). Default true. */
+extern bool SERVE_UNVERIFIED_EOF_PADDING;
 
 /** (map_index, column-relative byte offset) of each known 512-byte data sector of one row. */
 using KnownSectors = std::set<std::pair<int, uint64_t>>;
@@ -291,12 +299,24 @@ Children known_zero_children(const RaidzMap &rmap, const Children &children, con
 /** How many known sectors do not read on `children` (an absent child, or an unreadable byte). */
 size_t known_unreadable(const RaidzMap &rmap, const Children &children, const KnownSectors &known);
 
+/** How many known sectors that DO read on `children` are not all zeros (contract step 7). */
+size_t readable_known_nonzero(const RaidzMap &rmap, const Children &children, const KnownSectors &known);
+
+/** "EOF zero padding: N unreadable 512-byte pieces wholly past the file's EOF taken as known zeros;
+ *  M other bytes of the block stay gaps, so the block checksum cannot decide" (step 7). */
+std::string known_unverified_note(size_t n_unreadable, uint64_t n_lost);
+std::optional<std::string> known_add_unverified_note(const std::optional<std::string> &detail, size_t n_unreadable,
+                                                     uint64_t n_lost);
+
 /** What the known sectors did for one row (RAID-Z block) or one dRAID block. */
 struct KnownOutcome {
     size_t n_known = 0;      /* known sectors in the row / block */
     size_t n_unreadable = 0; /* of those, not readable */
     bool attempted = false;  /* the re-read with known zeros closes some gap of the plain result */
-    bool served = false;     /* ... and was served (no gap left, block checksum verified) */
+    bool served = false;     /* ... and was served (no gap left, block checksum verified; or unverified below) */
+    bool unverified = false; /* served with gaps left, so the block checksum could not decide (see
+                              * SERVE_UNVERIFIED_EOF_PADDING): each rebuilt range keeps its parity verdict */
+    uint64_t unsolved_bytes = 0; /* bytes still gaps in the re-read with known zeros */
     std::string why;         /* why it was not served (empty when served or not attempted) */
     std::vector<std::pair<uint64_t, uint64_t>> closable; /* (off, len) of the plain gaps it would close */
 };
@@ -335,7 +355,7 @@ bool known_overlaps(uint64_t off, uint64_t len, const std::vector<std::pair<uint
 RowResult read_row_tolerant_known(const RaidzMap &rmap, const Children &children, uint64_t sector, Verifier *verify,
                                   std::vector<std::pair<uint64_t, uint64_t>> *rebuilt_out, uint64_t min_sector,
                                   const KnownSectors &known, Verifier *known_verify, KnownOutcome *outcome,
-                                  Verifier *known_decide = nullptr);
+                                  Verifier *known_decide = nullptr, bool allow_unverified = true);
 
 /* ---- GF(2^8), ZFS's tables (exposed for tests and the dRAID backend) ------------------- */
 uint8_t gf_mul(uint8_t a, uint8_t b);
@@ -362,7 +382,8 @@ struct EofKnownTally {
     uint64_t blocks_known_unreadable = 0;  /* blocks with a plain-read gap and an unreadable known sector */
     uint64_t known_sectors_unreadable = 0; /* over those blocks */
     uint64_t blocks_attempted = 0;         /* ... whose known zeros close some plain-read gap */
-    uint64_t blocks_served = 0;            /* ... served: no gap left, block checksum verified */
+    uint64_t blocks_served = 0;            /* ... served: no gap left, block checksum verified (or unverified, below) */
+    uint64_t blocks_served_unverified = 0; /* ... of those, served with gaps left (step 7) */
     std::vector<std::pair<std::string, std::string>> not_served; /* (block id, why) of the others */
     void add(const std::string &blkid, const raidz::KnownOutcome &oc);
     Json json() const;
@@ -371,6 +392,10 @@ struct EofKnownTally {
 /** blocks[i]["cksum"] of a zdb listing file as exact words (the scan zfs_read_file uses);
  *  nullopt where a block has none. Throws if the listing has not `nblocks` blocks. */
 std::vector<std::optional<raidz::CksumWords>> zfs_listing_cksums(const std::string &path, size_t nblocks);
+
+/** True iff a zdb listing block says "encrypted": false (the block is known to be unencrypted); a
+ *  listing without the field (unknown) or with true gives false. */
+bool listing_block_unencrypted(const Json &blk);
 
 } // namespace tsk_raid
 

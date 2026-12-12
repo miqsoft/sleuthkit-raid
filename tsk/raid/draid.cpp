@@ -536,7 +536,7 @@ PartialRead DraidStream::read_block_partial(size_t index) {
         gaps.emplace_back(f.off, f.len);
     const auto &rows = m_rows.at(index);
     BlockKnown bk = block_known(rows, m_children, uint64_t(1) << m_config.ashift, blk.psize, be.file_off, m_eof_size,
-                                be.cksum, gaps);
+                                be.cksum, gaps, be.unencrypted);
     m_eof_tally.add(std::to_string(index), bk.oc);
     if (bk.oc.served) {
         /* served: the re-read's bytes, no gap, its rebuilt_out ranges as the recovered list */
@@ -548,7 +548,22 @@ PartialRead DraidStream::read_block_partial(size_t index) {
                                       ") row at logical " + py_hex(row.io_offset) + " perm " + std::to_string(row.perm);
             const std::string how =
                 where + ": " + (bk.rows[j].detail ? *bk.rows[j].detail : std::string("None")) + "; " +
-                raidz::known_detail_note(bk.oc.n_unreadable);
+                (bk.oc.unverified ? raidz::known_unverified_note(bk.oc.n_unreadable, bk.oc.unsolved_bytes)
+                                  : raidz::known_detail_note(bk.oc.n_unreadable));
+            if (bk.oc.unverified) {
+                /* step 7: the gaps left stay gaps; each rebuilt range keeps its parity verdict */
+                for (const auto &f : bk.rows[j].failures) {
+                    const uint64_t lo = f.off, hi = std::min<uint64_t>(f.off + f.len, row.data_size);
+                    if (hi > lo)
+                        out.failures.push_back(Gap{row.abd_offset + lo, hi - lo, f.reason});
+                }
+                for (const auto &l : raidz::rebuilt_labels(bk.rows[j], bk.served[j])) {
+                    const uint64_t lo = l.off, hi = std::min<uint64_t>(l.off + l.len, row.data_size);
+                    if (hi > lo)
+                        out.recovered.push_back(Rebuilt{row.abd_offset + lo, hi - lo, l.verdict, how});
+                }
+                continue;
+            }
             for (const auto &s : bk.served[j]) {
                 const uint64_t lo = s.first, hi = std::min<uint64_t>(s.first + s.second, row.data_size);
                 if (hi > lo)
@@ -691,7 +706,7 @@ void DraidStream::set_eof_known(uint64_t file_size, std::vector<BlockEof> blocks
 BlockKnown block_known(const std::vector<DraidBlockRow> &rows, const raidz::Children &children, uint64_t sector,
                        uint64_t psize, uint64_t file_off, uint64_t file_size,
                        const std::optional<raidz::CksumWords> &cksum,
-                       const std::vector<std::pair<uint64_t, uint64_t>> &first_gaps) {
+                       const std::vector<std::pair<uint64_t, uint64_t>> &first_gaps, bool allow_unverified) {
     BlockKnown bk;
     raidz::KnownOutcome &oc = bk.oc;
     if (first_gaps.empty())
@@ -743,6 +758,25 @@ BlockKnown block_known(const std::vector<DraidBlockRow> &rows, const raidz::Chil
             bk.served = std::move(s1);
             return bk;
         }
+    }
+    oc.unsolved_bytes = unsolved_bytes;
+    if (unsolved_bytes && rejected.empty() && allow_unverified && raidz::SERVE_UNVERIFIED_EOF_PADDING) {
+        /* raidz contract step 7: the block checksum cannot decide; serve the re-read rows with their
+         * parity verdicts if every readable known sector of the block is zero */
+        size_t nonzero = 0;
+        for (const auto &row : rows)
+            nonzero += raidz::readable_known_nonzero(
+                row.rmap, children, raidz::eof_known_sectors(row.rmap, file_off + row.abd_offset, row.data_size, file_size));
+        if (!nonzero) {
+            oc.served = true;
+            oc.unverified = true;
+            bk.data = std::move(buf);
+            bk.rows = std::move(r1);
+            bk.served = std::move(s1);
+            return bk;
+        }
+        oc.why = std::to_string(nonzero) + " readable padding pieces of the block are not zero";
+        return bk;
     }
     oc.why = raidz::known_why(unsolved_bytes, rejected, bool(cksum), ok);
     return bk;
@@ -1178,7 +1212,8 @@ FileResult draid_read_file(const Request &req) {
             std::vector<draid::DraidStream::BlockEof> be;
             const auto &bl = zb.at("blocks").items();
             for (size_t bi = 0; bi < bl.size(); bi++)
-                be.push_back({ju64(bl[bi].at("file_off"), "file_off"), uncompressed(bl[bi]), eof_cksums[bi]});
+                be.push_back({ju64(bl[bi].at("file_off"), "file_off"), uncompressed(bl[bi]), eof_cksums[bi],
+                              listing_block_unencrypted(bl[bi])});
             stream.set_eof_known(eof_size, std::move(be));
         }
         r.pr = stream.read_partial_py(0, total);
@@ -1229,13 +1264,18 @@ FileResult draid_read_file(const Request &req) {
             if (file_off + psize > eof_size && !gaps.empty()) {
                 if (uncompressed(zblocks[bi])) {
                     draid::BlockKnown bk = draid::block_known(brows, stream.children(), uint64_t(1) << ashift, psize,
-                                                              file_off, eof_size, eof_cksums[bi], gaps);
+                                                              file_off, eof_size, eof_cksums[bi], gaps,
+                                                              listing_block_unencrypted(zblocks[bi]));
                     eof_tally.add(std::to_string(bi), bk.oc);
                     if (bk.oc.served) {
                         for (size_t j = 0; j < brows.size(); j++) {
                             bres[j] = std::move(bk.rows[j]);
                             if (!bk.served[j].empty() || bres[j].detail)
-                                bres[j].detail = raidz::known_add_note(bres[j].detail, bk.oc.n_unreadable);
+                                bres[j].detail =
+                                    bk.oc.unverified
+                                        ? raidz::known_add_unverified_note(bres[j].detail, bk.oc.n_unreadable,
+                                                                           bk.oc.unsolved_bytes)
+                                        : raidz::known_add_note(bres[j].detail, bk.oc.n_unreadable);
                             bserved[j] = std::move(bk.served[j]);
                         }
                     } else if (bk.oc.attempted) {
