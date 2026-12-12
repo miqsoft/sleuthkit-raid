@@ -1213,6 +1213,60 @@ TEST_CASE("draid EOF padding: no zeros past EOF, or no checksum: the plain read'
                  "no block checksum to verify the rebuild that takes the padding as zeros");
 }
 
+TEST_CASE("draid EOF padding: other bytes of the block lost, block known unencrypted: served with its gaps, never "
+          "checksum verified", "[draid][eof_known]") {
+    for (const DraidConfig &cfg : {DraidConfig(5, 1, 3, 1, 1, 9), DraidConfig(6, 2, 3, 1, 1, 9)}) {
+        const uint64_t sec = uint64_t(1) << cfg.ashift, stride = uint64_t(cfg.groupwidth()) * sec;
+        const DraidBlock blk{cfg.groupsz() - 2 * stride, 32 * sec};
+        PadBlock pb = pad_block(cfg, blk, true);
+        REQUIRE(pb.rows.size() == 2u);
+        /* bytes lost for good: nparity + 1 data columns of the FIRST row at their sector 0 */
+        const auto dc0 = pb.rows[0].rmap.data_columns();
+        REQUIRE(dc0.size() >= size_t(cfg.nparity + 1));
+        for (int i = 0; i < cfg.nparity + 1; i++)
+            pb.bad[dc0[size_t(i)].devidx].emplace_back(dc0[size_t(i)].offset, dc0[size_t(i)].offset + sec);
+        auto kids = build_with(cfg, {blk}, *pb.perms, {pb.data});
+        const raidz::Children ch = pad_children(pb, kids);
+        const uint64_t file_off = 1 << 20, file_size = file_off + pb.eof;
+        const raidz::CksumWords ck = raidz::fletcher4(pb.data.data(), pb.data.size());
+        auto gap_before_eof = [&](const PartialRead &r) {
+            uint64_t n = 0;
+            for (const auto &f : r.failures)
+                n += f.off < pb.eof ? std::min<uint64_t>(f.len, pb.eof - f.off) : 0;
+            return n;
+        };
+        auto wrong_outside_gaps = [&](const PartialRead &r) {
+            std::vector<bool> gap(r.data.size(), false);
+            for (const auto &f : r.failures)
+                for (uint64_t i = f.off; i < f.off + f.len && i < gap.size(); i++)
+                    gap[size_t(i)] = true;
+            size_t n = 0;
+            for (size_t i = 0; i < r.data.size() && i < size_t(pb.eof); i++)
+                if (!gap[i] && r.data[i] != pb.data[i])
+                    n++;
+            return n;
+        };
+        DraidStream unknown(cfg, ch, {blk}, pb.perms);
+        unknown.set_eof_known(file_size, {{file_off, true, ck}}); /* encryption not known: the old rule */
+        const PartialRead r0 = unknown.read_partial_py(0, unknown.size());
+        CHECK(unknown.eof_tally().blocks_served == 0);
+        DraidStream known(cfg, ch, {blk}, pb.perms);
+        known.set_eof_known(file_size, {{file_off, true, ck, true}});
+        const PartialRead r1 = known.read_partial_py(0, known.size());
+        CHECK(known.eof_tally().blocks_served == 1);
+        CHECK(known.eof_tally().blocks_served_unverified == 1);
+        CHECK(gap_before_eof(r1) + uint64_t(cfg.nparity) * sec == gap_before_eof(r0));
+        CHECK(gap_before_eof(r1) == uint64_t(cfg.nparity + 1) * sec);
+        CHECK(wrong_outside_gaps(r1) == 0);
+        size_t unverified = 0;
+        for (const auto &rr : r1.recovered) {
+            CHECK(rr.verdict != Verdict::BlockChecksumVerified);
+            unverified += rr.how.find("so the block checksum cannot decide") != std::string::npos;
+        }
+        CHECK(unverified > 0);
+    }
+}
+
 /* ---- elimination check: a child placed by elimination, checked against the block checksums ------ */
 
 TEST_CASE("draid elimination check: check_child_by_checksums verifies the true child, fails a wrong disk", "[draid][elimchk]") {

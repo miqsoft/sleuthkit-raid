@@ -264,7 +264,7 @@ struct BlockKnown {
 BlockKnown block_known(const std::vector<DraidBlockRow> &rows, const raidz::Children &children, uint64_t sector,
                        uint64_t psize, uint64_t file_off, uint64_t file_size,
                        const std::optional<raidz::CksumWords> &cksum,
-                       const std::vector<std::pair<uint64_t, uint64_t>> &first_gaps, bool allow_unverified = true);
+                       const std::vector<std::pair<uint64_t, uint64_t>> &first_gaps, bool allow_unverified = false);
 
 /* ---- small helpers shared with the tests ---------------------------------------------------- */
 

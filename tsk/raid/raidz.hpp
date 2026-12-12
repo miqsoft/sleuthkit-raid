@@ -272,7 +272,7 @@ Verdict row_verdict(const RowResult &res);
  *   6. a sector rebuilt that way is labelled BlockChecksumVerified (the detail says so);
  *   7. if gaps remain in the re-read (other bytes of the block stay lost, so the block checksum
  *      cannot decide), nothing in it was rejected, every READABLE known sector reads as zero and the
- *      caller knows the block to be unencrypted (allow_unverified), the re-read is served with its
+ *      caller knows the block to be unencrypted (allow_unverified, default false), the re-read is served with its
  *      gaps (SERVE_UNVERIFIED_EOF_PADDING); each rebuilt range keeps its own parity verdict
  *      (ParityCrossCheckAgrees or UnverifiableRebuild), never BlockChecksumVerified. */
 
@@ -355,7 +355,7 @@ bool known_overlaps(uint64_t off, uint64_t len, const std::vector<std::pair<uint
 RowResult read_row_tolerant_known(const RaidzMap &rmap, const Children &children, uint64_t sector, Verifier *verify,
                                   std::vector<std::pair<uint64_t, uint64_t>> *rebuilt_out, uint64_t min_sector,
                                   const KnownSectors &known, Verifier *known_verify, KnownOutcome *outcome,
-                                  Verifier *known_decide = nullptr, bool allow_unverified = true);
+                                  Verifier *known_decide = nullptr, bool allow_unverified = false);
 
 /* ---- GF(2^8), ZFS's tables (exposed for tests and the dRAID backend) ------------------- */
 uint8_t gf_mul(uint8_t a, uint8_t b);
